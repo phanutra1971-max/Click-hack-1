@@ -49,9 +49,10 @@ local Config = {
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
-	MissingTimeout = 1,
-	SecondaryRadius = 260,
-	BlacklistTime = 30,
+	MissingTimeout = 25,     -- รอมอนหลักเกิดนานเท่านี้ (วินาที) และไม่มีมอนรองให้ตี ถึงจะถอยลง 1 ขั้น
+	ProbeInterval = 15,      -- เช็คบอสที่ยังไม่โหลดได้ไม่ถี่กว่านี้ (วินาที) กันบินไปดูบอสรัว
+	SecondaryRadius = 300,
+	BlacklistTime = 60,
 	DefaultSlot = 1,
 	AntiFall = true,
 }
@@ -424,6 +425,9 @@ local function findAliveEnemy(name: string): Model?
 end
 
 local bossCache: { [string]: { alive: boolean, t: number } } = {}
+local lastProbe = 0
+-- เช็คว่าบอสเกิดไหม: ไม่วาปไปดูแล้ว ใช้ RequestStreamAroundAsync ให้เกมโหลดแมพรอบจุดเกิดบอสแทน
+-- เช็คไม่ถี่กว่า ProbeInterval และจำผลไว้ 45 วินาที (ช่วงที่ยังไม่ถึงเวลาเช็คจะใช้ผลที่จำไว้)
 local function bossAlive(mob: Mob): boolean
 	if findAliveEnemy(mob.Name) then
 		bossCache[mob.Name] = { alive = true, t = os.clock() }
@@ -431,14 +435,23 @@ local function bossAlive(mob: Mob): boolean
 	end
 	local c = bossCache[mob.Name]
 	if c and os.clock() - c.t < 45 then return c.alive end
+	if os.clock() - lastProbe < Config.ProbeInterval then
+		return c ~= nil and c.alive
+	end
+	lastProbe = os.clock()
 
 	setStatus("เช็คบอส " .. mob.Name .. " ...")
-	pcall(function() LocalPlayer:RequestStreamAroundAsync(mob.Spawn, 3) end)
-	local _, hrp = getChar()
-	if hrp and not findAliveEnemy(mob.Name) then
-		hrp.CFrame = CFrame.new(mob.Spawn + Vector3.new(0, 25, 0))
-		State.HoldPosition = hrp.Position
-		task.wait(1.2)
+	local okStream = pcall(function() LocalPlayer:RequestStreamAroundAsync(mob.Spawn, 3) end)
+	if not okStream then
+		-- ตัวรันไม่รองรับ: วาปไปดูครั้งเดียวแล้วค่อยกลับมาทำงานต่อ
+		local _, hrp = getChar()
+		if hrp then
+			hrp.CFrame = CFrame.new(mob.Spawn + Vector3.new(0, 25, 0))
+			State.HoldPosition = hrp.Position
+			task.wait(1.2)
+		end
+	else
+		task.wait(0.3)
 	end
 	local isAlive = findAliveEnemy(mob.Name) ~= nil
 	bossCache[mob.Name] = { alive = isAlive, t = os.clock() }
@@ -825,7 +838,7 @@ local function priorityLoop()
 						State.HoldPosition = spawnWaitPos
 					end
 
-					local sec = findSecondary(hrp.Position, getLevel(), mob.Name)
+					local sec = findSecondary(mob.Spawn, getLevel(), mob.Name)
 					if sec then
 						setEnemyRef(sec)
 						setStatus(("รอมอนหลัก %s | ตีมอนใกล้ %s (ไม่เปลี่ยนเควส)"):format(mob.Name, tostring(sec:GetAttribute("SpawnName"))))
