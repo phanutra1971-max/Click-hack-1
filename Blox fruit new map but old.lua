@@ -101,7 +101,7 @@ local Islands: { Island } = {
 }
 
 local Config = {
-	AttackHeight = 8.5,
+	AttackHeight = 8,
 	QuestRefresh = 10,
 	FruitScanDelay = 0.1,
 	SwapTool = true,
