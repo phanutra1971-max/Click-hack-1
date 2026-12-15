@@ -1,3 +1,5 @@
+
+
 if game.PlaceId ~= 75616037906915 then
 	game:GetService("Players").LocalPlayer:Kick("ไม่ใช่แมพนี้นะ งื้อๆ")
 	return
@@ -24,29 +26,16 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes", 15)
 local QuestRemote: any = Remotes and Remotes:FindFirstChild("QuestRequest")
 
 --------------------------------------------------------------------
--- Config / ตั้งค่าชื่อ hub + พื้นหลัง + ระบบสิทธิ์/แอดมิน
+-- Config / ตั้งค่าชื่อ UI + รูปพื้นหลัง (แก้ตรงนี้ได้เลย ผู้เล่นแก้ไม่ได้)
 --------------------------------------------------------------------
 local Config = {
-	HubName = "kaimook exe",
-	ScriptTitle = "kaimook exe - Auto Farm",
-
-	-- ใส่ลิงก์รูปตรง (http/https), ลิงก์ Pinterest, rbxassetid:// หรือเลข ID รูปของ Roblox
-	-- หมายเหตุ: ลิงก์หน้าเว็บ create.roblox.com/store/asset/... ใช้ตรงไม่ได้ ต้องใช้ rbxassetid:// หรือลิงก์ไฟล์รูปโดยตรง
-	BackgroundSource = "rbxassetid://6023426923",
-	FallbackAssetId = "rbxassetid://6023426923",
-	BackgroundTransparency = 0.08,
-	OverlayTransparency = 0.35,
-
-	-- ระบบเช็คเวลา 3 วัน + Admin Panel (ต้องเชื่อม Backend/API กลางสำหรับข้อมูลข้ามเครื่อง)
-	ApiBaseUrl = "https://YOUR-API-ENDPOINT.example.com",
-	TrialDays = 3,
-	KickMessage = "อ้อนแอดมินสิ ;-;",
-	AdminNames = {
-		["Epic_6gKUm"] = true,
-		["aoyuiop_yui"] = true,
-	} :: { [string]: boolean },
-	HeartbeatInterval = 15,
-	AdminRefreshInterval = 5,
+	ScriptTitle = "Auto Farm - Projeto",
+	-- ใส่ลิงก์ http / https / Pinterest หรือ rbxassetid:// หรือเลข ID ของ Roblox ได้เลย
+	BackgroundSource = "https://create.roblox.com/store/asset/6675147490/Anime-Aesthetic",
+	-- รูปสำรองของ Roblox กรณี Executor บล็อก HTTP หรือยังไม่ได้ใส่ลิงก์จริง
+	FallbackAssetId = "rbxassetid://6675147490",
+	BackgroundTransparency = 0.15,
+	OverlayTransparency = 0.45,
 
 	AttackHeight = 8,
 	MinAttackHeight = 2,
@@ -60,84 +49,14 @@ local Config = {
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
-	MissingTimeout = 25,
-	ProbeInterval = 15,
+	MissingTimeout = 25,     -- รอมอนหลักเกิดนานเท่านี้ (วินาที) และไม่มีมอนรองให้ตี ถึงจะถอยลง 1 ขั้น
+	ProbeInterval = 15,      -- เช็คบอสที่ยังไม่โหลดได้ไม่ถี่กว่านี้ (วินาที) กันบินไปดูบอสรัว
 	SecondaryRadius = 300,
 	BlacklistTime = 60,
 	DefaultSlot = 1,
 	AntiFall = true,
 }
 
-local function isAdmin(): boolean
-	return Config.AdminNames[LocalPlayer.Name] == true
-end
-
-local function getAvatarUrl(userId: number): string
-	return string.format(
-		"https://www.roblox.com/headshot-thumbnail/image?userId=%d&width=150&height=150&format=png",
-		userId
-	)
-end
-
-local function formatRemaining(secondsLeft: number): string
-	if secondsLeft <= 0 then
-		return "หมดเวลาแล้ว"
-	end
-	local total = math.floor(secondsLeft)
-	local days = math.floor(total / 86400)
-	local hours = math.floor((total % 86400) / 3600)
-	local mins = math.floor((total % 3600) / 60)
-	local secs = total % 60
-	if days > 0 then
-		return string.format("%dd %02dh %02dm %02ds", days, hours, mins, secs)
-	end
-	return string.format("%02dh %02dm %02ds", hours, mins, secs)
-end
-
-local function apiRequest(method: string, path: string, bodyTable: any?): (boolean, any)
-	if string.find(Config.ApiBaseUrl, "YOUR%-API%-ENDPOINT", 1, false) then
-		return false, "no_api"
-	end
-	local url = Config.ApiBaseUrl .. path
-	local encoded = bodyTable and HttpService:JSONEncode(bodyTable) or nil
-
-	local ok, res = pcall(function()
-		local reqFn = (syn and syn.request) or (http and http.request) or request
-		if reqFn then
-			return reqFn({
-				Url = url,
-				Method = method,
-				Headers = {
-					["Content-Type"] = "application/json",
-					["X-Player-Id"] = tostring(LocalPlayer.UserId),
-					["X-Player-Name"] = LocalPlayer.Name,
-				},
-				Body = encoded,
-			})
-		elseif method == "GET" then
-			return { StatusCode = 200, Body = game:HttpGet(url) }
-		else
-			return { StatusCode = 200, Body = HttpService:PostAsync(url, encoded or "{}", Enum.HttpContentType.ApplicationJson) }
-		end
-	end)
-
-	if not ok or typeof(res) ~= "table" then
-		return false, res
-	end
-	local code = tonumber(res.StatusCode) or 200
-	if code < 200 or code >= 300 then
-		return false, "HTTP " .. tostring(code)
-	end
-	if typeof(res.Body) == "string" and res.Body ~= "" then
-		local decOk, decoded = pcall(function() return HttpService:JSONDecode(res.Body) end)
-		return true, decOk and decoded or res.Body
-	end
-	return true, nil
-end
-
---------------------------------------------------------------------
--- Config / ข้อมูลเกาะและมอน (รวม FishmanQuest 1, 2, 3)
---------------------------------------------------------------------
 type Mob = {
 	Name: string,
 	Level: number,
@@ -195,11 +114,6 @@ local Islands: { Island } = {
 		{ Name = "Military Spy", Level = 325, Boss = false, Number = 2, Spawn = V(-5837, 76, 8800) },
 		{ Name = "Magma Admiral", Level = 350, Boss = true, Number = 3, Spawn = V(-5522, 17, 8754) },
 	} },
-	{ Quest = "FishmanQuest", Mobs = {
-		{ Name = "Fishman Raider", Level = 375, Boss = false, Number = 1, Spawn = V(-10560, 331, -8460) },
-		{ Name = "Fishman Captain", Level = 400, Boss = false, Number = 2, Spawn = V(-10994, 331, -8940) },
-		{ Name = "Fishman Lord", Level = 425, Boss = true, Number = 3, Spawn = V(-10620, 331, -9080) },
-	} },
 	{ Quest = "SkyExp1Quest", Mobs = {
 		{ Name = "God's Guard", Level = 450, Boss = false, Number = 1, Spawn = V(-4721, 842, -1985) },
 		{ Name = "Shanda", Level = 475, Boss = false, Number = 2, Spawn = V(-7684, 5544, -499) },
@@ -231,7 +145,6 @@ type SavedSettings = {
 	Burst: number,
 	AttackHeight: number,
 	SelectedTool: string,
-	TrialExpireAt: number?,
 }
 
 local SAVE_DIR = "PR_AutoFarm_Configs"
@@ -251,7 +164,6 @@ local function defaultSettings(): SavedSettings
 		Burst = 1,
 		AttackHeight = 6,
 		SelectedTool = "",
-		TrialExpireAt = nil,
 	}
 end
 
@@ -299,7 +211,6 @@ local State = {
 	WaterWalk = saved.WaterWalk,
 	AutoSaber = saved.AutoSaber,
 	SelectedTool = saved.SelectedTool,
-	TrialExpireAt = saved.TrialExpireAt,
 	Status = saved.Enabled and "กำลังทำงาน" or "ปิดอยู่",
 	Target = nil :: Mob?,
 	TargetIsland = nil :: Island?,
@@ -322,14 +233,17 @@ local function saveSettings()
 		Burst = Config.Burst,
 		AttackHeight = Config.AttackHeight,
 		SelectedTool = State.SelectedTool,
-		TrialExpireAt = State.TrialExpireAt,
 	}
 	genv.__PR_SAVED_CONFIGS[LocalPlayer.UserId] = table.clone(payload)
 	pcall(function()
 		if writefile then
 			if makefolder then
-				if not isfolder or not isfolder(SAVE_DIR) then makefolder(SAVE_DIR) end
-				if not isfolder or not isfolder(BG_DIR) then makefolder(BG_DIR) end
+				if not isfolder or not isfolder(SAVE_DIR) then
+					makefolder(SAVE_DIR)
+				end
+				if not isfolder or not isfolder(BG_DIR) then
+					makefolder(BG_DIR)
+				end
 			end
 			writefile(SAVE_FILE, HttpService:JSONEncode(payload))
 		end
@@ -338,33 +252,6 @@ end
 
 local connections: { RBXScriptConnection } = {}
 local alive = true
-
---------------------------------------------------------------------
--- ระบบเช็คเวลา 3 วันนับต่อเนื่อง (ออฟไลน์)
---------------------------------------------------------------------
-local function ensureTrialAndCheck(): boolean
-	if isAdmin() then
-		return true
-	end
-	if typeof(State.TrialExpireAt) ~= "number" then
-		State.TrialExpireAt = os.time() + (Config.TrialDays * 86400)
-		saveSettings()
-	end
-	local exp = State.TrialExpireAt :: number
-	if os.time() >= exp then
-		alive = false
-		State.Enabled = false
-		pcall(function()
-			LocalPlayer:Kick(Config.KickMessage)
-		end)
-		return false
-	end
-	return true
-end
-
-if not ensureTrialAndCheck() then
-	return
-end
 
 --------------------------------------------------------------------
 -- Helpers
@@ -539,6 +426,8 @@ end
 
 local bossCache: { [string]: { alive: boolean, t: number } } = {}
 local lastProbe = 0
+-- เช็คว่าบอสเกิดไหม: ไม่วาปไปดูแล้ว ใช้ RequestStreamAroundAsync ให้เกมโหลดแมพรอบจุดเกิดบอสแทน
+-- เช็คไม่ถี่กว่า ProbeInterval และจำผลไว้ 45 วินาที (ช่วงที่ยังไม่ถึงเวลาเช็คจะใช้ผลที่จำไว้)
 local function bossAlive(mob: Mob): boolean
 	if findAliveEnemy(mob.Name) then
 		bossCache[mob.Name] = { alive = true, t = os.clock() }
@@ -554,6 +443,7 @@ local function bossAlive(mob: Mob): boolean
 	setStatus("เช็คบอส " .. mob.Name .. " ...")
 	local okStream = pcall(function() LocalPlayer:RequestStreamAroundAsync(mob.Spawn, 3) end)
 	if not okStream then
+		-- ตัวรันไม่รองรับ: วาปไปดูครั้งเดียวแล้วค่อยกลับมาทำงานต่อ
 		local _, hrp = getChar()
 		if hrp then
 			hrp.CFrame = CFrame.new(mob.Spawn + Vector3.new(0, 25, 0))
@@ -1063,7 +953,7 @@ local function moveStep()
 end
 
 --------------------------------------------------------------------
--- ตัวโหลดพื้นหลัง (แสดงทันทีตั้งแต่แรก + ใช้ร่วมกับทุก UI)
+-- ตัวโหลดพื้นหลัง (แสดงทันทีตั้งแต่แรก + ใช้ร่วมกับ UI เล็ก)
 --------------------------------------------------------------------
 local function resolveBackgroundImage(): string
 	local src = Config.BackgroundSource:gsub("^%s+", ""):gsub("%s+$", "")
@@ -1076,7 +966,7 @@ local function resolveBackgroundImage(): string
 	if string.find(src, "^rbxassetid://") or string.find(src, "^rbxthumb://") then
 		return src
 	end
-	if string.match(src, "^https?://") and not string.find(src, "create%.roblox%.com/store/asset/") then
+	if string.match(src, "^https?://") then
 		local targetUrl = src
 		if string.find(src:lower(), "pinterest%.") and not string.find(src:lower(), "i%.pinimg%.com") then
 			local okPage, html = pcall(function()
@@ -1138,9 +1028,7 @@ do
 	end
 end
 
-local allBgImages: { ImageLabel } = {}
-
-local function attachSharedBackground(target: GuiObject): ImageLabel
+local function attachSharedBackground(target: GuiObject)
 	local img = Instance.new("ImageLabel")
 	img.Name = "SharedBg"
 	img.Size = UDim2.fromScale(1, 1)
@@ -1157,41 +1045,18 @@ local function attachSharedBackground(target: GuiObject): ImageLabel
 	dimmer.Name = "SharedDimmer"
 	dimmer.Size = UDim2.fromScale(1, 1)
 	dimmer.Position = UDim2.fromScale(0, 0)
-	dimmer.BackgroundColor3 = Color3.fromRGB(12, 14, 22)
+	dimmer.BackgroundColor3 = Color3.fromRGB(14, 16, 24)
 	dimmer.BackgroundTransparency = Config.OverlayTransparency
 	dimmer.BorderSizePixel = 0
 	dimmer.ZIndex = 1
 	dimmer.Parent = target
 	Instance.new("UICorner", dimmer).CornerRadius = UDim.new(0, 10)
 
-	table.insert(allBgImages, img)
 	return img
 end
 
--- ขอบสีรุ้งหมุนรอบกรอบ UI ตามภาพขวา
-local rainbowGradients: { UIGradient } = {}
-local function attachRainbowBorder(target: GuiObject, thickness: number)
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = thickness
-	stroke.Transparency = 0
-	stroke.Color = Color3.new(1, 1, 1)
-	stroke.Parent = target
-
-	local grad = Instance.new("UIGradient")
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 75, 130)),
-		ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 190, 60)),
-		ColorSequenceKeypoint.new(0.40, Color3.fromRGB(80, 255, 155)),
-		ColorSequenceKeypoint.new(0.60, Color3.fromRGB(70, 190, 255)),
-		ColorSequenceKeypoint.new(0.80, Color3.fromRGB(175, 95, 255)),
-		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 75, 130)),
-	})
-	grad.Parent = stroke
-	table.insert(rainbowGradients, grad)
-end
-
 --------------------------------------------------------------------
--- UI หลัก (ตามภาพขวา: เลื่อนได้ + ขอบสีรุ้งหมุน + พื้นหลังชัด)
+-- UI หลักใหม่ (สวยขึ้น + พื้นหลังแสดงตั้งแต่แรก)
 --------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "PR_AutoFarmUI"
@@ -1199,26 +1064,40 @@ gui.ResetOnSpawn = false
 pcall(function() gui.Parent = (gethui and gethui()) or CoreGui end)
 if not gui.Parent then gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
-local PANEL_W, PANEL_H = 282, 450
+local PANEL_W, PANEL_H = 276, 445
 local frame = Instance.new("Frame")
 frame.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
 frame.Position = UDim2.fromOffset(60, 95)
-frame.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
+frame.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
 frame.BorderSizePixel = 0
 frame.Active = true
 frame.ClipsDescendants = true
 frame.Parent = gui
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
-attachRainbowBorder(frame, 1.8)
-attachSharedBackground(frame)
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(95, 145, 255)
+mainStroke.Thickness = 1.2
+mainStroke.Transparency = 0.35
+mainStroke.Parent = frame
+
+local mainBgImg = attachSharedBackground(frame)
 
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 32)
-topBar.BackgroundColor3 = Color3.fromRGB(26, 28, 42)
-topBar.BackgroundTransparency = 0.25
+topBar.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
+topBar.BackgroundTransparency = 0.15
 topBar.BorderSizePixel = 0
 topBar.ZIndex = 3
 topBar.Parent = frame
+
+local accentLine = Instance.new("Frame")
+accentLine.Size = UDim2.new(1, 0, 0, 2)
+accentLine.Position = UDim2.new(0, 0, 1, -2)
+accentLine.BackgroundColor3 = Color3.fromRGB(90, 160, 255)
+accentLine.BorderSizePixel = 0
+accentLine.ZIndex = 4
+accentLine.Parent = topBar
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -38, 1, 0)
@@ -1256,8 +1135,8 @@ local function mkButton(text: string, onClick: (TextButton) -> ()): TextButton
 	local b = Instance.new("TextButton")
 	b.Size = UDim2.new(1, -6, 0, 30)
 	b.LayoutOrder = nextOrder()
-	b.BackgroundColor3 = Color3.fromRGB(36, 40, 56)
-	b.BackgroundTransparency = 0.22
+	b.BackgroundColor3 = Color3.fromRGB(40, 45, 62)
+	b.BackgroundTransparency = 0.12
 	b.TextColor3 = Color3.new(1, 1, 1)
 	b.Font = Enum.Font.GothamMedium
 	b.TextSize = 12
@@ -1267,9 +1146,9 @@ local function mkButton(text: string, onClick: (TextButton) -> ()): TextButton
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
 
 	local s = Instance.new("UIStroke")
-	s.Color = Color3.fromRGB(150, 175, 255)
+	s.Color = Color3.fromRGB(120, 140, 190)
 	s.Thickness = 0.8
-	s.Transparency = 0.6
+	s.Transparency = 0.65
 	s.Parent = b
 
 	b.MouseButton1Click:Connect(function() onClick(b) end)
@@ -1281,7 +1160,7 @@ local toggleButtons: { { label: string, getter: () -> boolean, btn: TextButton }
 local function syncToggleVisual(entry: { label: string, getter: () -> boolean, btn: TextButton })
 	local on = entry.getter()
 	entry.btn.Text = entry.label .. ": " .. (on and "เปิด" or "ปิด")
-	entry.btn.BackgroundColor3 = on and Color3.fromRGB(32, 132, 82) or Color3.fromRGB(36, 40, 56)
+	entry.btn.BackgroundColor3 = on and Color3.fromRGB(36, 138, 86) or Color3.fromRGB(40, 45, 62)
 end
 
 local function refreshAllToggleVisuals()
@@ -1330,8 +1209,8 @@ local draggingSlider = false
 local sliderBox = Instance.new("Frame")
 sliderBox.Size = UDim2.new(1, -6, 0, 44)
 sliderBox.LayoutOrder = nextOrder()
-sliderBox.BackgroundColor3 = Color3.fromRGB(30, 34, 48)
-sliderBox.BackgroundTransparency = 0.25
+sliderBox.BackgroundColor3 = Color3.fromRGB(32, 36, 50)
+sliderBox.BackgroundTransparency = 0.14
 sliderBox.ZIndex = 4
 sliderBox.Parent = body
 Instance.new("UICorner", sliderBox).CornerRadius = UDim.new(0, 7)
@@ -1569,10 +1448,10 @@ table.insert(connections, LocalPlayer.CharacterAdded:Connect(function()
 end))
 
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -6, 0, 56)
+statusLabel.Size = UDim2.new(1, -6, 0, 46)
 statusLabel.LayoutOrder = nextOrder()
 statusLabel.BackgroundTransparency = 1
-statusLabel.TextColor3 = Color3.fromRGB(190, 230, 255)
+statusLabel.TextColor3 = Color3.fromRGB(185, 225, 255)
 statusLabel.Font = Enum.Font.Gotham
 statusLabel.TextSize = 12
 statusLabel.TextWrapped = true
@@ -1586,24 +1465,20 @@ local close = Instance.new("TextButton")
 close.Size = UDim2.fromOffset(24, 24)
 close.Position = UDim2.new(1, -28, 0, 4)
 close.Text = "-"
-close.BackgroundColor3 = Color3.fromRGB(48, 54, 74)
+close.BackgroundColor3 = Color3.fromRGB(52, 58, 78)
 close.TextColor3 = Color3.new(1, 1, 1)
 close.ZIndex = 5
 close.Parent = topBar
 Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
-
-local mainVisible = true
-local function setMainVisible(vis: boolean)
-	mainVisible = vis
-	frame.Visible = vis
-end
-
+local minimized = false
 close.MouseButton1Click:Connect(function()
-	setMainVisible(false)
+	minimized = not minimized
+	body.Visible = not minimized
+	frame.Size = minimized and UDim2.fromOffset(PANEL_W, 32) or UDim2.fromOffset(PANEL_W, PANEL_H)
 end)
 
 --------------------------------------------------------------------
--- ปุ่มเปิด-ปิด UI แยก ที่มีชื่อ hub อยู่ในปุ่ม + พื้นหลังเดียวกัน
+-- UI เล็กแยกสำหรับปุ่มเปิดปิด (ใช้รูปพื้นหลังเดียวกัน)
 --------------------------------------------------------------------
 local miniGui = Instance.new("ScreenGui")
 miniGui.Name = "PR_ToggleMiniUI"
@@ -1612,21 +1487,26 @@ pcall(function() miniGui.Parent = (gethui and gethui()) or CoreGui end)
 if not miniGui.Parent then miniGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
 local miniFrame = Instance.new("Frame")
-miniFrame.Size = UDim2.fromOffset(156, 44)
-miniFrame.Position = UDim2.fromOffset(355, 95)
-miniFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
+miniFrame.Size = UDim2.fromOffset(148, 44)
+miniFrame.Position = UDim2.fromOffset(348, 95)
+miniFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
 miniFrame.BorderSizePixel = 0
 miniFrame.Active = true
 miniFrame.ClipsDescendants = true
 miniFrame.Parent = miniGui
 Instance.new("UICorner", miniFrame).CornerRadius = UDim.new(0, 10)
-attachRainbowBorder(miniFrame, 1.6)
-attachSharedBackground(miniFrame)
+
+local miniStroke = Instance.new("UIStroke")
+miniStroke.Color = Color3.fromRGB(95, 145, 255)
+miniStroke.Thickness = 1.2
+miniStroke.Transparency = 0.35
+miniStroke.Parent = miniFrame
+
+local miniBgImg = attachSharedBackground(miniFrame)
 
 local miniBtn = Instance.new("TextButton")
 miniBtn.Size = UDim2.new(1, -8, 1, -8)
 miniBtn.Position = UDim2.fromOffset(4, 4)
-miniBtn.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
 miniBtn.BackgroundTransparency = 0.35
 miniBtn.Font = Enum.Font.GothamBold
 miniBtn.TextSize = 12
@@ -1636,305 +1516,39 @@ miniBtn.Parent = miniFrame
 Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 7)
 
 local function syncMiniButton()
-	miniBtn.Text = Config.HubName .. (mainVisible and " [เปิด]" or " [ปิด]")
+	if State.Enabled then
+		miniBtn.Text = "● AUTO FARM: ON"
+		miniBtn.BackgroundColor3 = Color3.fromRGB(36, 138, 86)
+	else
+		miniBtn.Text = "○ AUTO FARM: OFF"
+		miniBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 68)
+	end
 end
 syncMiniButton()
 
 miniBtn.MouseButton1Click:Connect(function()
-	setMainVisible(not mainVisible)
+	State.Enabled = not State.Enabled
+	if not State.Enabled then
+		setStatus("ปิดอยู่")
+		State.HoldPosition = nil
+		anchorPart.Parent = nil
+	end
+	refreshAllToggleVisuals()
 	syncMiniButton()
+	saveSettings()
 end)
 
---------------------------------------------------------------------
--- Admin Panel (เฉพาะ Epic_6gKUm และ aoyuiop_yui) + พื้นหลังเดียวกัน
---------------------------------------------------------------------
-type AdminUserEntry = {
-	userId: number,
-	username: string,
-	expireAt: number,
-	online: boolean,
-}
-
-local function mountAdminPanel()
-	local adminGui = Instance.new("ScreenGui")
-	adminGui.Name = "PR_AdminPanelUI"
-	adminGui.ResetOnSpawn = false
-	pcall(function() adminGui.Parent = (gethui and gethui()) or CoreGui end)
-	if not adminGui.Parent then adminGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-
-	local adminFrame = Instance.new("Frame")
-	adminFrame.Size = UDim2.fromOffset(420, 385)
-	adminFrame.Position = UDim2.fromOffset(355, 150)
-	adminFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
-	adminFrame.BorderSizePixel = 0
-	adminFrame.Active = true
-	adminFrame.ClipsDescendants = true
-	adminFrame.Parent = adminGui
-	Instance.new("UICorner", adminFrame).CornerRadius = UDim.new(0, 10)
-	attachRainbowBorder(adminFrame, 1.8)
-	attachSharedBackground(adminFrame)
-
-	local aHeader = Instance.new("TextLabel")
-	aHeader.Size = UDim2.new(1, -16, 0, 28)
-	aHeader.Position = UDim2.fromOffset(10, 6)
-	aHeader.BackgroundTransparency = 1
-	aHeader.Text = Config.HubName .. " | Admin Panel (" .. LocalPlayer.Name .. ")"
-	aHeader.TextColor3 = Color3.fromRGB(255, 225, 125)
-	aHeader.Font = Enum.Font.GothamBold
-	aHeader.TextSize = 13
-	aHeader.TextXAlignment = Enum.TextXAlignment.Left
-	aHeader.ZIndex = 4
-	aHeader.Parent = adminFrame
-
-	local searchBox = Instance.new("TextBox")
-	searchBox.Size = UDim2.new(1, -20, 0, 28)
-	searchBox.Position = UDim2.fromOffset(10, 38)
-	searchBox.BackgroundColor3 = Color3.fromRGB(32, 36, 50)
-	searchBox.BackgroundTransparency = 0.2
-	searchBox.TextColor3 = Color3.new(1, 1, 1)
-	searchBox.PlaceholderText = "ค้นหาชื่อ Roblox หรือ UserId..."
-	searchBox.PlaceholderColor3 = Color3.fromRGB(165, 175, 200)
-	searchBox.Font = Enum.Font.Gotham
-	searchBox.TextSize = 12
-	searchBox.ClearTextOnFocus = false
-	searchBox.Text = ""
-	searchBox.ZIndex = 4
-	searchBox.Parent = adminFrame
-	Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 6)
-
-	local listScroll = Instance.new("ScrollingFrame")
-	listScroll.Size = UDim2.new(1, -20, 1, -76)
-	listScroll.Position = UDim2.fromOffset(10, 70)
-	listScroll.BackgroundTransparency = 1
-	listScroll.ScrollBarThickness = 4
-	listScroll.CanvasSize = UDim2.fromOffset(0, 0)
-	listScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	listScroll.ZIndex = 4
-	listScroll.Parent = adminFrame
-
-	local listLayout = Instance.new("UIListLayout", listScroll)
-	listLayout.Padding = UDim.new(0, 6)
-
-	local users: { AdminUserEntry } = {}
-	local rowRefs: { [number]: { timeLbl: TextLabel, statusLbl: TextLabel, daysBox: TextBox } } = {}
-
-	local function addDays(targetUserId: number, days: number)
-		if days <= 0 then return end
-		local ok, res = apiRequest("POST", "/api/admin/add-days", {
-			adminName = LocalPlayer.Name,
-			adminUserId = LocalPlayer.UserId,
-			targetUserId = targetUserId,
-			days = days,
-		})
-		if ok and typeof(res) == "table" and typeof(res.expireAt) == "number" then
-			for _, u in ipairs(users) do
-				if u.userId == targetUserId then
-					u.expireAt = res.expireAt
-				end
-			end
-		else
-			for _, u in ipairs(users) do
-				if u.userId == targetUserId then
-					local base = math.max(u.expireAt, os.time())
-					u.expireAt = base + (days * 86400)
-				end
-			end
-		end
-	end
-
-	local function rebuildAdminList()
-		local q = string.lower(searchBox.Text:gsub("^%s+", ""):gsub("%s+$", ""))
-		for _, ch in ipairs(listScroll:GetChildren()) do
-			if ch:IsA("Frame") then
-				ch:Destroy()
-			end
-		end
-		table.clear(rowRefs)
-
-		for _, u in ipairs(users) do
-			local matchName = string.find(string.lower(u.username), q, 1, true) ~= nil
-			local matchId = string.find(tostring(u.userId), q, 1, true) ~= nil
-			if q == "" or matchName or matchId then
-				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, -6, 0, 56)
-				row.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
-				row.BackgroundTransparency = 0.22
-				row.BorderSizePixel = 0
-				row.ZIndex = 5
-				row.Parent = listScroll
-				Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
-
-				local avatar = Instance.new("ImageLabel")
-				avatar.Size = UDim2.fromOffset(42, 42)
-				avatar.Position = UDim2.fromOffset(7, 7)
-				avatar.BackgroundColor3 = Color3.fromRGB(45, 50, 68)
-				avatar.Image = getAvatarUrl(u.userId)
-				avatar.ZIndex = 6
-				avatar.Parent = row
-				Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
-
-				local nameLbl = Instance.new("TextLabel")
-				nameLbl.Size = UDim2.new(0, 170, 0, 20)
-				nameLbl.Position = UDim2.fromOffset(56, 6)
-				nameLbl.BackgroundTransparency = 1
-				nameLbl.Text = string.format("%s (%d)", u.username, u.userId)
-				nameLbl.TextColor3 = Color3.new(1, 1, 1)
-				nameLbl.Font = Enum.Font.GothamBold
-				nameLbl.TextSize = 12
-				nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-				nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-				nameLbl.ZIndex = 6
-				nameLbl.Parent = row
-
-				local statusLbl = Instance.new("TextLabel")
-				statusLbl.Size = UDim2.new(0, 170, 0, 18)
-				statusLbl.Position = UDim2.fromOffset(56, 28)
-				statusLbl.BackgroundTransparency = 1
-				statusLbl.Text = u.online and "● กำลังรันสคริปต์ (Online)" or "○ ไม่ได้รันสคริปต์"
-				statusLbl.TextColor3 = u.online and Color3.fromRGB(90, 235, 130) or Color3.fromRGB(175, 180, 195)
-				statusLbl.Font = Enum.Font.Gotham
-				statusLbl.TextSize = 11
-				statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-				statusLbl.ZIndex = 6
-				statusLbl.Parent = row
-
-				local timeLbl = Instance.new("TextLabel")
-				timeLbl.Size = UDim2.new(0, 102, 0, 18)
-				timeLbl.Position = UDim2.new(1, -178, 0, 8)
-				timeLbl.BackgroundTransparency = 1
-				timeLbl.Text = formatRemaining(u.expireAt - os.time())
-				timeLbl.TextColor3 = Color3.fromRGB(150, 225, 255)
-				timeLbl.Font = Enum.Font.GothamBold
-				timeLbl.TextSize = 11
-				timeLbl.TextXAlignment = Enum.TextXAlignment.Right
-				timeLbl.ZIndex = 6
-				timeLbl.Parent = row
-
-				local daysBox = Instance.new("TextBox")
-				daysBox.Size = UDim2.fromOffset(32, 24)
-				daysBox.Position = UDim2.new(1, -72, 0, 16)
-				daysBox.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
-				daysBox.TextColor3 = Color3.new(1, 1, 1)
-				daysBox.PlaceholderText = "1"
-				daysBox.Text = "1"
-				daysBox.Font = Enum.Font.GothamBold
-				daysBox.TextSize = 12
-				daysBox.ClearTextOnFocus = false
-				daysBox.ZIndex = 6
-				daysBox.Parent = row
-				Instance.new("UICorner", daysBox).CornerRadius = UDim.new(0, 5)
-
-				local addBtn = Instance.new("TextButton")
-				addBtn.Size = UDim2.fromOffset(34, 24)
-				addBtn.Position = UDim2.new(1, -37, 0, 16)
-				addBtn.BackgroundColor3 = Color3.fromRGB(40, 145, 85)
-				addBtn.TextColor3 = Color3.new(1, 1, 1)
-				addBtn.Text = "Add"
-				addBtn.Font = Enum.Font.GothamBold
-				addBtn.TextSize = 11
-				addBtn.ZIndex = 6
-				addBtn.Parent = row
-				Instance.new("UICorner", addBtn).CornerRadius = UDim.new(0, 5)
-
-				addBtn.MouseButton1Click:Connect(function()
-					local d = tonumber(daysBox.Text)
-					if d and d > 0 then
-						addDays(u.userId, d)
-					end
-				end)
-
-				rowRefs[u.userId] = {
-					timeLbl = timeLbl,
-					statusLbl = statusLbl,
-					daysBox = daysBox,
-				}
-			end
-		end
-	end
-
-	searchBox:GetPropertyChangedSignal("Text"):Connect(rebuildAdminList)
-
-	local function makeAdminDraggable()
-		local dragging, dragStart, startPos = false, Vector2.zero, adminFrame.Position
-		table.insert(connections, adminFrame.InputBegan:Connect(function(i: InputObject)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				dragStart = Vector2.new(i.Position.X, i.Position.Y)
-				startPos = adminFrame.Position
-			end
-		end))
-		table.insert(connections, UserInputService.InputChanged:Connect(function(i: InputObject)
-			if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-				local d = Vector2.new(i.Position.X, i.Position.Y) - dragStart
-				adminFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-			end
-		end))
-		table.insert(connections, UserInputService.InputEnded:Connect(function(i: InputObject)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dragging = false
-			end
-		end))
-	end
-	makeAdminDraggable()
-
-	task.spawn(function()
-		while alive do
-			local now = os.time()
-			for _, u in ipairs(users) do
-				local refs = rowRefs[u.userId]
-				if refs then
-					refs.timeLbl.Text = formatRemaining(u.expireAt - now)
-					refs.statusLbl.Text = u.online and "● กำลังรันสคริปต์ (Online)" or "○ ไม่ได้รันสคริปต์"
-					refs.statusLbl.TextColor3 = u.online and Color3.fromRGB(90, 235, 130) or Color3.fromRGB(175, 180, 195)
-				end
-			end
-			task.wait(1)
-		end
-	end)
-
-	task.spawn(function()
-		while alive do
-			local ok, list = apiRequest("GET", "/api/admin/users", nil)
-			if ok and typeof(list) == "table" then
-				users = list
-				rebuildAdminList()
-			end
-			task.wait(Config.AdminRefreshInterval)
-		end
-	end)
-
-	table.insert(connections, LocalPlayer.AncestryChanged:Connect(function()
-		if not adminGui.Parent then return end
-	end))
-	pcall(function()
-		table.insert(connections, (nil :: any))
-	end)
-	genv.__PR_ADMIN_GUI = adminGui
-end
-
-if isAdmin() then
-	mountAdminPanel()
-end
-
--- โหลดรูปพื้นหลังให้แสดงทันทีตั้งแต่แรกและอัปเดตทุก UI
+-- โหลดพื้นหลังให้แสดงทันทีตั้งแต่แรกและอัปเดตทั้ง UI หลัก + UI เล็ก
 task.spawn(function()
 	local finalImg = resolveBackgroundImage()
 	if alive then
 		resolvedBgId = finalImg
-		for _, img in ipairs(allBgImages) do
-			img.Image = finalImg
-		end
+		mainBgImg.Image = finalImg
+		miniBgImg.Image = finalImg
 	end
 end)
 
--- หมุนขอบสีรุ้งเรื่อยๆ ตามภาพขวา
-table.insert(connections, RunService.RenderStepped:Connect(function(dt: number)
-	for _, g in ipairs(rainbowGradients) do
-		g.Rotation = (g.Rotation + dt * 95) % 360
-	end
-end))
-
--- ลากย้าย UI หลัก และ UI เล็กแยกกันได้อย่างอิสระ
+-- ลากย้ายทั้ง UI หลัก และ UI เล็กแยกกันได้อย่างอิสระ
 local function makeDraggable(targetFrame: Frame, ignoreSlider: boolean)
 	local dragging, dragStart, startPos = false, Vector2.zero, targetFrame.Position
 	table.insert(connections, targetFrame.InputBegan:Connect(function(i: InputObject)
@@ -1961,35 +1575,10 @@ end
 makeDraggable(frame, true)
 makeDraggable(miniFrame, false)
 
--- เช็คเวลาหมดอายุ + ส่งสถานะออนไลน์ให้เซิร์ฟเวอร์กลาง + อัปเดตหน้าจอ
-task.spawn(function()
-	while alive do
-		if not ensureTrialAndCheck() then break end
-		if not isAdmin() then
-			local ok, data = apiRequest("POST", "/api/session", {
-				userId = LocalPlayer.UserId,
-				username = LocalPlayer.Name,
-				avatarUrl = getAvatarUrl(LocalPlayer.UserId),
-				trialDays = Config.TrialDays,
-			})
-			if ok and typeof(data) == "table" and typeof(data.expireAt) == "number" then
-				State.TrialExpireAt = data.expireAt
-				saveSettings()
-				ensureTrialAndCheck()
-			end
-		end
-		task.wait(Config.HeartbeatInterval)
-	end
-end)
-
 task.spawn(function()
 	while alive do
 		pcall(function()
-			local extra = ""
-			if not isAdmin() and typeof(State.TrialExpireAt) == "number" then
-				extra = "\nเวลาคงเหลือ: " .. formatRemaining((State.TrialExpireAt :: number) - os.time())
-			end
-			statusLabel.Text = ("สถานะ: %s\nเลเวล: %d%s"):format(State.Status, getLevel(), extra)
+			statusLabel.Text = ("สถานะ: %s\nเลเวล: %d"):format(State.Status, getLevel())
 			syncMiniButton()
 		end)
 		task.wait(0.3)
@@ -2050,9 +1639,6 @@ genv.__PR_AUTOFARM = {
 		for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 		pcall(function() gui:Destroy() end)
 		pcall(function() miniGui:Destroy() end)
-		pcall(function()
-			if genv.__PR_ADMIN_GUI then genv.__PR_ADMIN_GUI:Destroy() end
-		end)
 		pcall(function() waterPart:Destroy() end)
 		pcall(function() anchorPart:Destroy() end)
 	end,
