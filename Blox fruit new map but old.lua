@@ -38,20 +38,20 @@ local Config = {
 	OverlayTransparency = 0.45,
 
 	AttackHeight = 8,
-	MinAttackHeight = 2,
+	MinAttackHeight = -10,
 	MaxAttackHeight = 25,
 	QuestRefresh = 1,
 	FruitScanDelay = 0.1,
 	SwapTool = true,
-	Burst = 2,
-	SwapEvery = 1,
-	AttackDelay = 0,
+	Burst = 5,
+	SwapEvery = 3,
+	AttackDelay = 0.001,
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
 	MissingTimeout = 25,     -- รอมอนหลักเกิดนานเท่านี้ (วินาที) และไม่มีมอนรองให้ตี ถึงจะถอยลง 1 ขั้น
 	ProbeInterval = 15,      -- เช็คบอสที่ยังไม่โหลดได้ไม่ถี่กว่านี้ (วินาที) กันบินไปดูบอสรัว
-	SecondaryRadius = 300,
+	SecondaryRadius = 600,
 	BlacklistTime = 60,
 	DefaultSlot = 1,
 	AntiFall = true,
@@ -162,7 +162,7 @@ local function defaultSettings(): SavedSettings
 		AutoSaber = false,
 		AntiFall = false,
 		Burst = 1,
-		AttackHeight = 6,
+		AttackHeight = 7.5,
 		SelectedTool = "",
 	}
 end
