@@ -1,6 +1,6 @@
 
 if game.PlaceId ~= 75616037906915 then
-	warn("[AutoFarm] PlaceId ไม่ตรง (ต้องเป็น 75616037906915)")
+	warn("ไม่ใช่แมพนี้นะ งื้อๆ")
 end
 
 local genv = (getgenv and getgenv() or _G) :: any
@@ -107,14 +107,14 @@ local Config = {
 	QuestRefresh = 1,
 	FruitScanDelay = 0.1,
 	SwapTool = true,
-	Burst = 1,
+	Burst = 2,
 	SwapEvery = 1,
 	AttackDelay = 0,
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
 	MissingTimeout = 1,
-	SecondaryRadius = 30000,
+	SecondaryRadius = 260,
 	BlacklistTime = 1,
 	DefaultSlot = 1,
 	AntiFall = true,
