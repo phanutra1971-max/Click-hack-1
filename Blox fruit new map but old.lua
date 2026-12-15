@@ -101,19 +101,21 @@ local Islands: { Island } = {
 }
 
 local Config = {
-	AttackHeight = 7.5,
-	QuestRefresh = 10,
+	AttackHeight = 8,
+	MinAttackHeight = 2,
+	MaxAttackHeight = 25,
+	QuestRefresh = 1,
 	FruitScanDelay = 0.1,
 	SwapTool = true,
-	Burst = 2,
+	Burst = 1,
 	SwapEvery = 1,
 	AttackDelay = 0,
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
-	MissingTimeout = 10,
-	SecondaryRadius = 500,
-	BlacklistTime = 10,
+	MissingTimeout = 1,
+	SecondaryRadius = 30000,
+	BlacklistTime = 1,
 	DefaultSlot = 1,
 	AntiFall = true,
 }
@@ -130,6 +132,7 @@ type SavedSettings = {
 	AutoSaber: boolean,
 	AntiFall: boolean,
 	Burst: number,
+	AttackHeight: number,
 	SelectedTool: string,
 }
 
@@ -147,6 +150,7 @@ local function defaultSettings(): SavedSettings
 		AutoSaber = false,
 		AntiFall = false,
 		Burst = 1,
+		AttackHeight = 6,
 		SelectedTool = "",
 	}
 end
@@ -185,6 +189,7 @@ end
 local saved = loadSettings()
 Config.Burst = saved.Burst
 Config.AntiFall = saved.AntiFall
+Config.AttackHeight = math.clamp(saved.AttackHeight, Config.MinAttackHeight, Config.MaxAttackHeight)
 
 local State = {
 	Enabled = saved.Enabled,
@@ -196,6 +201,7 @@ local State = {
 	SelectedTool = saved.SelectedTool,
 	Status = saved.Enabled and "กำลังทำงาน" or "ปิดอยู่",
 	Target = nil :: Mob?,
+	TargetIsland = nil :: Island?,
 	FruitBusy = false,
 	ActiveQuestKey = "",
 	LastQuestTime = 0,
@@ -213,6 +219,7 @@ local function saveSettings()
 		AutoSaber = State.AutoSaber,
 		AntiFall = Config.AntiFall,
 		Burst = Config.Burst,
+		AttackHeight = Config.AttackHeight,
 		SelectedTool = State.SelectedTool,
 	}
 	genv.__PR_SAVED_CONFIGS[LocalPlayer.UserId] = table.clone(payload)
@@ -316,7 +323,7 @@ local function updateAntiFall()
 end
 
 --------------------------------------------------------------------
--- เลือกเป้าหมายตามเลเวล + ลดระดับมอน & เควสเมื่อบอสไม่เกิด
+-- เลือกเป้าหมายหลักแบบยึดตัวเดิมเป็นหลัก + ลดระดับเมื่อบอสไม่เกิด
 --------------------------------------------------------------------
 local function allMobsSorted(): { { Mob: Mob, Island: Island } }
 	local list = {}
@@ -407,7 +414,7 @@ local function bossAlive(mob: Mob): boolean
 		return true
 	end
 	local c = bossCache[mob.Name]
-	if c and os.clock() - c.t < 20 then return c.alive end
+	if c and os.clock() - c.t < 45 then return c.alive end
 
 	setStatus("เช็คบอส " .. mob.Name .. " ...")
 	pcall(function() LocalPlayer:RequestStreamAroundAsync(mob.Spawn, 3) end)
@@ -415,7 +422,7 @@ local function bossAlive(mob: Mob): boolean
 	if hrp and not findAliveEnemy(mob.Name) then
 		hrp.CFrame = CFrame.new(mob.Spawn + Vector3.new(0, 25, 0))
 		State.HoldPosition = hrp.Position
-		task.wait(1.5)
+		task.wait(1.2)
 	end
 	local isAlive = findAliveEnemy(mob.Name) ~= nil
 	bossCache[mob.Name] = { alive = isAlive, t = os.clock() }
@@ -424,6 +431,46 @@ end
 
 local function pickTarget(): (Mob?, Island?)
 	local lv = getLevel()
+
+	-- คงเป้าหมายหลักตัวเดิมไว้ก่อน หากยังไม่โดน Blacklist และเลเวลยังไม่เกินชั้นใหม่
+	if State.Target and State.TargetIsland then
+		local curMob = State.Target
+		local bl = Blacklist[curMob.Name]
+		local notBlacklisted = not bl or os.clock() >= bl
+		if notBlacklisted and curMob.Level <= lv then
+			-- ตรวจว่ามีมอนเลเวลสูงกว่าที่เลเวลถึงและเปิดอยู่จริงไหม
+			local higherAvailable = false
+			for _, e in ipairs(SortedMobs) do
+				if e.Mob.Level > curMob.Level and e.Mob.Level <= lv then
+					local eBl = Blacklist[e.Mob.Name]
+					if not (eBl and os.clock() < eBl) then
+						if not e.Mob.Boss or bossAlive(e.Mob) then
+							higherAvailable = true
+							break
+						end
+					end
+				end
+			end
+			if not higherAvailable then
+				if curMob.Boss and not bossAlive(curMob) then
+					local lowerInIsland: { Mob } = {}
+					for _, m in ipairs(State.TargetIsland.Mobs) do
+						if m.Number < curMob.Number and m.Level <= lv then
+							table.insert(lowerInIsland, m)
+						end
+					end
+					table.sort(lowerInIsland, function(x, y) return x.Number > y.Number end)
+					for _, m in ipairs(lowerInIsland) do
+						if not m.Boss or bossAlive(m) then
+							return m, State.TargetIsland
+						end
+					end
+				end
+				return curMob, State.TargetIsland
+			end
+		end
+	end
+
 	local chosen: { Mob: Mob, Island: Island }? = nil
 	for _, e in ipairs(SortedMobs) do
 		local bl = Blacklist[e.Mob.Name]
@@ -465,7 +512,7 @@ local function pickTarget(): (Mob?, Island?)
 end
 
 --------------------------------------------------------------------
--- เควส
+-- เควส (รับเฉพาะเควสของเป้าหมายหลักเท่านั้น ไม่เปลี่ยนเควสตอนตีมอนรอง)
 --------------------------------------------------------------------
 local function isQuestActive(): boolean?
 	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -475,7 +522,7 @@ local function isQuestActive(): boolean?
 	return nil
 end
 
-local function ensureQuest(mob: Mob, isl: Island)
+local function ensureQuestForPrimary(mob: Mob, isl: Island)
 	if not State.AutoQuest or not QuestRemote or not isl.Quest or mob.Number <= 0 then return end
 	if State.QuestBusy then return end
 	local questKey = tostring(isl.Quest) .. ":" .. tostring(mob.Number)
@@ -672,7 +719,8 @@ local function setEnemyRef(m: Model?)
 	rawset(_G, "__PR_CUR_ENEMY", m)
 end
 
-local function findSecondary(center: Vector3, lv: number): Model?
+-- มอนรอง: มอนใกล้ๆ ในระยะที่เลเวลไม่เกินเรา ใช้ตีระหว่างรอมอนหลัก โดย "ไม่รับเควสใหม่"
+local function findSecondary(center: Vector3, lv: number, primaryName: string): Model?
 	if not Enemies then return nil end
 	local best: Model? = nil
 	local bestD = Config.SecondaryRadius
@@ -683,7 +731,7 @@ local function findSecondary(center: Vector3, lv: number): Model?
 			local elv = typeof(lbl) == "string" and tonumber(string.match(lbl, "%[Lv%.%s*(%d+)%]")) or nil
 			local eh = e:FindFirstChildOfClass("Humanoid")
 			local er = e:FindFirstChild("HumanoidRootPart")
-			if sn ~= Config.SaberBossName and elv and elv <= lv and eh and eh.Health > 0 and er and er:IsA("BasePart") then
+			if sn ~= Config.SaberBossName and sn ~= primaryName and elv and elv <= lv and eh and eh.Health > 0 and er and er:IsA("BasePart") then
 				local d = (er.Position - center).Magnitude
 				if d < bestD then bestD = d; best = e end
 			end
@@ -720,7 +768,7 @@ local function priorityLoop()
 						local targetPos = Config.SaberBossSpawn + Vector3.new(0, 25, 0)
 						hrp.CFrame = CFrame.new(targetPos)
 						State.HoldPosition = targetPos
-						task.wait(1.5)
+						task.wait(1.2)
 						boss = findAliveEnemy(Config.SaberBossName)
 					end
 					if boss then
@@ -744,13 +792,16 @@ local function priorityLoop()
 					return
 				end
 				State.Target = mob
-				ensureQuest(mob, isl)
+				State.TargetIsland = isl
+
+				-- รับเควสเฉพาะของเป้าหมายหลักเท่านั้น
+				ensureQuestForPrimary(mob, isl)
 
 				local primary = findAliveEnemy(mob.Name)
 				if primary then
 					setEnemyRef(primary)
 					missingSince[mob.Name] = nil
-					setStatus(("ฟาม %s Lv.%d [%s #%d]"):format(mob.Name, mob.Level, tostring(isl.Quest or "ไม่มีเควส"), mob.Number))
+					setStatus(("ฟามหลัก %s Lv.%d [%s #%d]"):format(mob.Name, mob.Level, tostring(isl.Quest or "ไม่มีเควส"), mob.Number))
 				else
 					local since = missingSince[mob.Name]
 					if not since then
@@ -761,16 +812,20 @@ local function priorityLoop()
 						hrp.CFrame = CFrame.new(spawnWaitPos)
 						State.HoldPosition = spawnWaitPos
 					end
-					local sec = findSecondary(hrp.Position, getLevel())
+
+					-- ตีมอนใกล้ๆ แทนระหว่างรอมอนหลัก โดยไม่เปลี่ยนเควส
+					local sec = findSecondary(hrp.Position, getLevel(), mob.Name)
 					if sec then
 						setEnemyRef(sec)
-						setStatus(("รอ %s เกิด | ตีมอนรอง %s"):format(mob.Name, tostring(sec:GetAttribute("SpawnName"))))
+						setStatus(("รอมอนหลัก %s | ตีมอนใกล้ %s (ไม่เปลี่ยนเควส)"):format(mob.Name, tostring(sec:GetAttribute("SpawnName"))))
 					else
 						setEnemyRef(nil)
 						setStatus(("รอ %s เกิดที่จุดเกิด..."):format(mob.Name))
 						if os.clock() - since > Config.MissingTimeout then
 							Blacklist[mob.Name] = os.clock() + Config.BlacklistTime
 							missingSince[mob.Name] = nil
+							State.Target = nil
+							State.TargetIsland = nil
 						end
 					end
 				end
@@ -874,7 +929,7 @@ local function moveStep()
 end
 
 --------------------------------------------------------------------
--- UI (ลากย้ายได้ + กดเปิด/ปิดเลือกของในตัวโดยไม่ต้องพิมพ์ + จำค่าตามไอดี)
+-- UI (ลากย้ายได้ + Slider ความสูง Real-time + เลือกของในตัว + จำค่าตามไอดี)
 --------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "PR_AutoFarmUI"
@@ -882,7 +937,7 @@ gui.ResetOnSpawn = false
 pcall(function() gui.Parent = (gethui and gethui()) or CoreGui end)
 if not gui.Parent then gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
-local PANEL_W, PANEL_H = 264, 420
+local PANEL_W, PANEL_H = 264, 455
 local frame = Instance.new("Frame")
 frame.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
 frame.Position = UDim2.fromOffset(60, 100)
@@ -896,7 +951,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -34, 0, 28)
 title.Position = UDim2.fromOffset(10, 0)
 title.BackgroundTransparency = 1
-title.Text = "Auto Farm v2.1 - ID " .. tostring(LocalPlayer.UserId)
+title.Text = "Auto Farm v2.3 - ID " .. tostring(LocalPlayer.UserId)
 title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
@@ -970,6 +1025,115 @@ mkToggle("รับเควสอัตโนมัติ", function() return S
 mkToggle("ฟามเลเวล", function() return State.AutoFarm end, function(v) State.AutoFarm = v end)
 mkToggle("Auto Saber (บอสแชงค์)", function() return State.AutoSaber end, function(v) State.AutoSaber = v end)
 mkToggle("กันน้ำ", function() return State.WaterWalk end, function(v) State.WaterWalk = v end)
+
+--------------------------------------------------------------------
+-- Slider ปรับความสูงตอนฟาม (Real-time)
+--------------------------------------------------------------------
+local draggingSlider = false
+
+local sliderBox = Instance.new("Frame")
+sliderBox.Size = UDim2.new(1, -6, 0, 42)
+sliderBox.LayoutOrder = nextOrder()
+sliderBox.BackgroundColor3 = Color3.fromRGB(36, 36, 46)
+sliderBox.Parent = body
+Instance.new("UICorner", sliderBox).CornerRadius = UDim.new(0, 6)
+
+local sliderLabel = Instance.new("TextLabel")
+sliderLabel.Size = UDim2.new(1, -12, 0, 18)
+sliderLabel.Position = UDim2.fromOffset(6, 2)
+sliderLabel.BackgroundTransparency = 1
+sliderLabel.TextColor3 = Color3.fromRGB(160, 225, 255)
+sliderLabel.Font = Enum.Font.GothamBold
+sliderLabel.TextSize = 12
+sliderLabel.TextXAlignment = Enum.TextXAlignment.Left
+sliderLabel.Text = ("ความสูงตอนฟาม: %.1f studs"):format(Config.AttackHeight)
+sliderLabel.Parent = sliderBox
+
+local track = Instance.new("TextButton")
+track.Size = UDim2.new(1, -14, 0, 12)
+track.Position = UDim2.fromOffset(7, 23)
+track.BackgroundColor3 = Color3.fromRGB(55, 55, 70)
+track.Text = ""
+track.AutoButtonColor = false
+track.Parent = sliderBox
+Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+local fill = Instance.new("Frame")
+fill.Size = UDim2.new(0, 0, 1, 0)
+fill.BackgroundColor3 = Color3.fromRGB(50, 150, 240)
+fill.BorderSizePixel = 0
+fill.Parent = track
+Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+local knob = Instance.new("Frame")
+knob.Size = UDim2.fromOffset(16, 16)
+knob.AnchorPoint = Vector2.new(0.5, 0.5)
+knob.Position = UDim2.new(0, 0, 0.5, 0)
+knob.BackgroundColor3 = Color3.new(1, 1, 1)
+knob.BorderSizePixel = 0
+knob.Parent = track
+Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+local function applyHeightFromAlpha(alpha: number, shouldSave: boolean)
+	local clamped = math.clamp(alpha, 0, 1)
+	local rawVal = Config.MinAttackHeight + (Config.MaxAttackHeight - Config.MinAttackHeight) * clamped
+	local stepped = math.floor(rawVal * 2 + 0.5) / 2
+	Config.AttackHeight = math.clamp(stepped, Config.MinAttackHeight, Config.MaxAttackHeight)
+
+	local ratio = (Config.AttackHeight - Config.MinAttackHeight) / (Config.MaxAttackHeight - Config.MinAttackHeight)
+	fill.Size = UDim2.new(ratio, 0, 1, 0)
+	knob.Position = UDim2.new(ratio, 0, 0.5, 0)
+	sliderLabel.Text = ("ความสูงตอนฟาม: %.1f studs"):format(Config.AttackHeight)
+
+	if State.Enabled and State.AutoFarm and not State.FruitBusy then
+		local enemy = currentEnemy
+		local ch, hrp = getChar()
+		if enemy and enemy.Parent and ch and hrp then
+			local er = enemy:FindFirstChild("HumanoidRootPart")
+			local eh = enemy:FindFirstChildOfClass("Humanoid")
+			if er and er:IsA("BasePart") and eh and eh.Health > 0 then
+				local targetPos = er.Position + Vector3.new(0, Config.AttackHeight, 0)
+				hrp.CFrame = CFrame.lookAt(targetPos, er.Position)
+				hrp.AssemblyLinearVelocity = Vector3.zero
+			end
+		end
+	end
+
+	if shouldSave then
+		saveSettings()
+	end
+end
+
+applyHeightFromAlpha(
+	(Config.AttackHeight - Config.MinAttackHeight) / (Config.MaxAttackHeight - Config.MinAttackHeight),
+	false
+)
+
+local function updateSliderByInputX(xPos: number, shouldSave: boolean)
+	local absPos = track.AbsolutePosition.X
+	local absSize = math.max(1, track.AbsoluteSize.X)
+	applyHeightFromAlpha((xPos - absPos) / absSize, shouldSave)
+end
+
+table.insert(connections, track.InputBegan:Connect(function(i: InputObject)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		draggingSlider = true
+		updateSliderByInputX(i.Position.X, false)
+	end
+end))
+
+table.insert(connections, UserInputService.InputChanged:Connect(function(i: InputObject)
+	if draggingSlider and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		updateSliderByInputX(i.Position.X, false)
+	end
+end))
+
+table.insert(connections, UserInputService.InputEnded:Connect(function(i: InputObject)
+	if draggingSlider and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+		draggingSlider = false
+		updateSliderByInputX(i.Position.X, true)
+	end
+end))
 
 do
 	local levels = { 1, 3, 6 }
@@ -1061,7 +1225,6 @@ local function rebuildToolButtons()
 	end
 end
 
--- แทรกปุ่มเลือกอาวุธให้อยู่เหนือ resultsFrame โดยใช้ LayoutOrder ที่เหมาะสม
 local pickerOrder = resultsFrame.LayoutOrder - 1
 orderIdx = pickerOrder - 1
 toolPickerBtn = mkButton(getToolPickerLabel(), function()
@@ -1128,10 +1291,11 @@ close.MouseButton1Click:Connect(function()
 	frame.Size = minimized and UDim2.fromOffset(PANEL_W, 30) or UDim2.fromOffset(PANEL_W, PANEL_H)
 end)
 
--- ลากย้าย UI
+-- ลากย้าย UI (ไม่แย่งตอนกำลังลาก Slider)
 do
 	local dragging, dragStart, startPos = false, Vector2.zero, frame.Position
 	table.insert(connections, frame.InputBegan:Connect(function(i: InputObject)
+		if draggingSlider then return end
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			dragStart = Vector2.new(i.Position.X, i.Position.Y)
@@ -1139,7 +1303,7 @@ do
 		end
 	end))
 	table.insert(connections, UserInputService.InputChanged:Connect(function(i: InputObject)
-		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		if dragging and not draggingSlider and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 			local d = Vector2.new(i.Position.X, i.Position.Y) - dragStart
 			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
