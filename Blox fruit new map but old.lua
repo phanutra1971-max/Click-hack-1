@@ -1,8 +1,9 @@
-if game.PlaceId ~= 75616037906915 then
-    game:GetService("Players").LocalPlayer:Kick("ไม่ใช่แมพนี้นะ งื้อๆ")
-    return
-end
 
+
+if game.PlaceId ~= 75616037906915 then
+	game:GetService("Players").LocalPlayer:Kick("ไม่ใช่แมพนี้นะ งื้อๆ")
+	return
+end
 
 local genv = (getgenv and getgenv() or _G) :: any
 if genv.__PR_AUTOFARM then
@@ -25,8 +26,36 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes", 15)
 local QuestRemote: any = Remotes and Remotes:FindFirstChild("QuestRequest")
 
 --------------------------------------------------------------------
--- Config / ข้อมูลเกาะและมอน
+-- Config / ตั้งค่าชื่อ UI + รูปพื้นหลัง (แก้ตรงนี้ได้เลย ผู้เล่นแก้ไม่ได้)
 --------------------------------------------------------------------
+local Config = {
+	ScriptTitle = "Auto Farm - Projeto",
+	-- ใส่ลิงก์ http / https / Pinterest หรือ rbxassetid:// หรือเลข ID ของ Roblox ได้เลย
+	BackgroundSource = "https://create.roblox.com/store/asset/6675147490/Anime-Aesthetic",
+	-- รูปสำรองของ Roblox กรณี Executor บล็อก HTTP หรือยังไม่ได้ใส่ลิงก์จริง
+	FallbackAssetId = "rbxassetid://6675147490",
+	BackgroundTransparency = 0.15,
+	OverlayTransparency = 0.45,
+
+	AttackHeight = 8,
+	MinAttackHeight = 2,
+	MaxAttackHeight = 25,
+	QuestRefresh = 1,
+	FruitScanDelay = 0.1,
+	SwapTool = true,
+	Burst = 2,
+	SwapEvery = 1,
+	AttackDelay = 0,
+	SaberBossName = "Saber Expert",
+	SaberBossSpawn = Vector3.new(-1484, 23, -86),
+	AutoDiscover = false,
+	MissingTimeout = 1,
+	SecondaryRadius = 260,
+	BlacklistTime = 30,
+	DefaultSlot = 1,
+	AntiFall = true,
+}
+
 type Mob = {
 	Name: string,
 	Level: number,
@@ -101,26 +130,6 @@ local Islands: { Island } = {
 	} },
 }
 
-local Config = {
-	AttackHeight = 8,
-	MinAttackHeight = 2,
-	MaxAttackHeight = 25,
-	QuestRefresh = 1,
-	FruitScanDelay = 0.1,
-	SwapTool = true,
-	Burst = 2,
-	SwapEvery = 1,
-	AttackDelay = 0,
-	SaberBossName = "Saber Expert",
-	SaberBossSpawn = Vector3.new(-1484, 23, -86),
-	AutoDiscover = false,
-	MissingTimeout = 1,
-	SecondaryRadius = 260,
-	BlacklistTime = 1,
-	DefaultSlot = 1,
-	AntiFall = true,
-}
-
 --------------------------------------------------------------------
 -- บันทึกการตั้งค่าแยกต่อไอดี (ค่าเริ่มต้น = ปิดหมดทุกอย่าง)
 --------------------------------------------------------------------
@@ -138,6 +147,7 @@ type SavedSettings = {
 }
 
 local SAVE_DIR = "PR_AutoFarm_Configs"
+local BG_DIR = SAVE_DIR .. "/backgrounds"
 local SAVE_FILE = SAVE_DIR .. "/user_" .. tostring(LocalPlayer.UserId) .. ".json"
 genv.__PR_SAVED_CONFIGS = genv.__PR_SAVED_CONFIGS or {}
 
@@ -226,8 +236,13 @@ local function saveSettings()
 	genv.__PR_SAVED_CONFIGS[LocalPlayer.UserId] = table.clone(payload)
 	pcall(function()
 		if writefile then
-			if makefolder and (not isfolder or not isfolder(SAVE_DIR)) then
-				makefolder(SAVE_DIR)
+			if makefolder then
+				if not isfolder or not isfolder(SAVE_DIR) then
+					makefolder(SAVE_DIR)
+				end
+				if not isfolder or not isfolder(BG_DIR) then
+					makefolder(BG_DIR)
+				end
 			end
 			writefile(SAVE_FILE, HttpService:JSONEncode(payload))
 		end
@@ -433,13 +448,11 @@ end
 local function pickTarget(): (Mob?, Island?)
 	local lv = getLevel()
 
-	-- คงเป้าหมายหลักตัวเดิมไว้ก่อน หากยังไม่โดน Blacklist และเลเวลยังไม่เกินชั้นใหม่
 	if State.Target and State.TargetIsland then
 		local curMob = State.Target
 		local bl = Blacklist[curMob.Name]
 		local notBlacklisted = not bl or os.clock() >= bl
 		if notBlacklisted and curMob.Level <= lv then
-			-- ตรวจว่ามีมอนเลเวลสูงกว่าที่เลเวลถึงและเปิดอยู่จริงไหม
 			local higherAvailable = false
 			for _, e in ipairs(SortedMobs) do
 				if e.Mob.Level > curMob.Level and e.Mob.Level <= lv then
@@ -513,7 +526,7 @@ local function pickTarget(): (Mob?, Island?)
 end
 
 --------------------------------------------------------------------
--- เควส (รับเฉพาะเควสของเป้าหมายหลักเท่านั้น ไม่เปลี่ยนเควสตอนตีมอนรอง)
+-- เควส
 --------------------------------------------------------------------
 local function isQuestActive(): boolean?
 	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -720,7 +733,6 @@ local function setEnemyRef(m: Model?)
 	rawset(_G, "__PR_CUR_ENEMY", m)
 end
 
--- มอนรอง: มอนใกล้ๆ ในระยะที่เลเวลไม่เกินเรา ใช้ตีระหว่างรอมอนหลัก โดย "ไม่รับเควสใหม่"
 local function findSecondary(center: Vector3, lv: number, primaryName: string): Model?
 	if not Enemies then return nil end
 	local best: Model? = nil
@@ -795,7 +807,6 @@ local function priorityLoop()
 				State.Target = mob
 				State.TargetIsland = isl
 
-				-- รับเควสเฉพาะของเป้าหมายหลักเท่านั้น
 				ensureQuestForPrimary(mob, isl)
 
 				local primary = findAliveEnemy(mob.Name)
@@ -814,7 +825,6 @@ local function priorityLoop()
 						State.HoldPosition = spawnWaitPos
 					end
 
-					-- ตีมอนใกล้ๆ แทนระหว่างรอมอนหลัก โดยไม่เปลี่ยนเควส
 					local sec = findSecondary(hrp.Position, getLevel(), mob.Name)
 					if sec then
 						setEnemyRef(sec)
@@ -930,7 +940,110 @@ local function moveStep()
 end
 
 --------------------------------------------------------------------
--- UI (ลากย้ายได้ + Slider ความสูง Real-time + เลือกของในตัว + จำค่าตามไอดี)
+-- ตัวโหลดพื้นหลัง (แสดงทันทีตั้งแต่แรก + ใช้ร่วมกับ UI เล็ก)
+--------------------------------------------------------------------
+local function resolveBackgroundImage(): string
+	local src = Config.BackgroundSource:gsub("^%s+", ""):gsub("%s+$", "")
+	if src == "" then
+		return Config.FallbackAssetId
+	end
+	if string.match(src, "^%d+$") then
+		return "rbxassetid://" .. src
+	end
+	if string.find(src, "^rbxassetid://") or string.find(src, "^rbxthumb://") then
+		return src
+	end
+	if string.match(src, "^https?://") then
+		local targetUrl = src
+		if string.find(src:lower(), "pinterest%.") and not string.find(src:lower(), "i%.pinimg%.com") then
+			local okPage, html = pcall(function()
+				local reqFn = (syn and syn.request) or (http and http.request) or request
+				if reqFn then
+					return reqFn({ Url = src, Method = "GET" }).Body
+				end
+				return game:HttpGet(src)
+			end)
+			if okPage and typeof(html) == "string" then
+				local ogImg = string.match(html, 'property="og:image"%s+content="([^"]+)"')
+					or string.match(html, 'content="(https://i%.pinimg%.com/[^"]+)"')
+					or string.match(html, "(https://i%.pinimg%.com/[%w%./_-]+)")
+				if ogImg then
+					targetUrl = ogImg:gsub("&amp;", "&")
+				end
+			end
+		end
+
+		local okImg, bytes = pcall(function()
+			local reqFn = (syn and syn.request) or (http and http.request) or request
+			if reqFn then
+				return reqFn({ Url = targetUrl, Method = "GET" }).Body
+			end
+			return game:HttpGet(targetUrl)
+		end)
+
+		if okImg and typeof(bytes) == "string" and #bytes > 0 then
+			local gca = (getcustomasset :: any) or (getsynasset :: any)
+			if writefile and gca then
+				local ext = ".png"
+				if string.find(targetUrl:lower(), "%.jpe?g") then ext = ".jpg"
+				elseif string.find(targetUrl:lower(), "%.webp") then ext = ".webp" end
+				local path = BG_DIR .. "/ui_bg" .. ext
+				pcall(function()
+					if makefolder then
+						if not isfolder or not isfolder(SAVE_DIR) then makefolder(SAVE_DIR) end
+						if not isfolder or not isfolder(BG_DIR) then makefolder(BG_DIR) end
+					end
+					writefile(path, bytes)
+				end)
+				local okAsset, customId = pcall(function() return gca(path) end)
+				if okAsset and typeof(customId) == "string" and customId ~= "" then
+					return customId
+				end
+			end
+		end
+	end
+	return Config.FallbackAssetId
+end
+
+local resolvedBgId = Config.FallbackAssetId
+do
+	local clean = Config.BackgroundSource:gsub("^%s+", ""):gsub("%s+$", "")
+	if string.match(clean, "^%d+$") then
+		resolvedBgId = "rbxassetid://" .. clean
+	elseif string.find(clean, "^rbxassetid://") or string.find(clean, "^rbxthumb://") then
+		resolvedBgId = clean
+	end
+end
+
+local function attachSharedBackground(target: GuiObject)
+	local img = Instance.new("ImageLabel")
+	img.Name = "SharedBg"
+	img.Size = UDim2.fromScale(1, 1)
+	img.Position = UDim2.fromScale(0, 0)
+	img.BackgroundTransparency = 1
+	img.Image = resolvedBgId
+	img.ImageTransparency = Config.BackgroundTransparency
+	img.ScaleType = Enum.ScaleType.Crop
+	img.ZIndex = 0
+	img.Parent = target
+	Instance.new("UICorner", img).CornerRadius = UDim.new(0, 10)
+
+	local dimmer = Instance.new("Frame")
+	dimmer.Name = "SharedDimmer"
+	dimmer.Size = UDim2.fromScale(1, 1)
+	dimmer.Position = UDim2.fromScale(0, 0)
+	dimmer.BackgroundColor3 = Color3.fromRGB(14, 16, 24)
+	dimmer.BackgroundTransparency = Config.OverlayTransparency
+	dimmer.BorderSizePixel = 0
+	dimmer.ZIndex = 1
+	dimmer.Parent = target
+	Instance.new("UICorner", dimmer).CornerRadius = UDim.new(0, 10)
+
+	return img
+end
+
+--------------------------------------------------------------------
+-- UI หลักใหม่ (สวยขึ้น + พื้นหลังแสดงตั้งแต่แรก)
 --------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "PR_AutoFarmUI"
@@ -938,38 +1051,65 @@ gui.ResetOnSpawn = false
 pcall(function() gui.Parent = (gethui and gethui()) or CoreGui end)
 if not gui.Parent then gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
-local PANEL_W, PANEL_H = 264, 455
+local PANEL_W, PANEL_H = 276, 445
 local frame = Instance.new("Frame")
 frame.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
-frame.Position = UDim2.fromOffset(60, 100)
-frame.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+frame.Position = UDim2.fromOffset(60, 95)
+frame.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
 frame.BorderSizePixel = 0
 frame.Active = true
+frame.ClipsDescendants = true
 frame.Parent = gui
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(95, 145, 255)
+mainStroke.Thickness = 1.2
+mainStroke.Transparency = 0.35
+mainStroke.Parent = frame
+
+local mainBgImg = attachSharedBackground(frame)
+
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 32)
+topBar.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
+topBar.BackgroundTransparency = 0.15
+topBar.BorderSizePixel = 0
+topBar.ZIndex = 3
+topBar.Parent = frame
+
+local accentLine = Instance.new("Frame")
+accentLine.Size = UDim2.new(1, 0, 0, 2)
+accentLine.Position = UDim2.new(0, 0, 1, -2)
+accentLine.BackgroundColor3 = Color3.fromRGB(90, 160, 255)
+accentLine.BorderSizePixel = 0
+accentLine.ZIndex = 4
+accentLine.Parent = topBar
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -34, 0, 28)
-title.Position = UDim2.fromOffset(10, 0)
+title.Size = UDim2.new(1, -38, 1, 0)
+title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "Auto Farm v2.3 - ID " .. tostring(LocalPlayer.UserId)
+title.Text = Config.ScriptTitle
 title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = frame
+title.ZIndex = 4
+title.Parent = topBar
 
 local body = Instance.new("ScrollingFrame")
-body.Size = UDim2.new(1, -14, 1, -34)
-body.Position = UDim2.fromOffset(7, 30)
+body.Size = UDim2.new(1, -14, 1, -40)
+body.Position = UDim2.fromOffset(7, 36)
 body.BackgroundTransparency = 1
 body.ScrollBarThickness = 4
 body.CanvasSize = UDim2.fromOffset(0, 0)
 body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+body.ZIndex = 3
 body.Parent = frame
 
 local layout = Instance.new("UIListLayout", body)
-layout.Padding = UDim.new(0, 5)
+layout.Padding = UDim.new(0, 6)
 layout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local orderIdx = 0
@@ -980,30 +1120,51 @@ end
 
 local function mkButton(text: string, onClick: (TextButton) -> ()): TextButton
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -6, 0, 28)
+	b.Size = UDim2.new(1, -6, 0, 30)
 	b.LayoutOrder = nextOrder()
-	b.BackgroundColor3 = Color3.fromRGB(48, 48, 58)
+	b.BackgroundColor3 = Color3.fromRGB(40, 45, 62)
+	b.BackgroundTransparency = 0.12
 	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Font = Enum.Font.Gotham
+	b.Font = Enum.Font.GothamMedium
 	b.TextSize = 12
 	b.Text = text
+	b.ZIndex = 4
 	b.Parent = body
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+
+	local s = Instance.new("UIStroke")
+	s.Color = Color3.fromRGB(120, 140, 190)
+	s.Thickness = 0.8
+	s.Transparency = 0.65
+	s.Parent = b
+
 	b.MouseButton1Click:Connect(function() onClick(b) end)
 	return b
 end
 
-local function mkToggle(label: string, getter: () -> boolean, setter: (boolean) -> ())
-	local function render(b: TextButton)
-		b.Text = label .. ": " .. (getter() and "เปิด" or "ปิด")
-		b.BackgroundColor3 = getter() and Color3.fromRGB(40, 130, 70) or Color3.fromRGB(48, 48, 58)
+local toggleButtons: { { label: string, getter: () -> boolean, btn: TextButton } } = {}
+
+local function syncToggleVisual(entry: { label: string, getter: () -> boolean, btn: TextButton })
+	local on = entry.getter()
+	entry.btn.Text = entry.label .. ": " .. (on and "เปิด" or "ปิด")
+	entry.btn.BackgroundColor3 = on and Color3.fromRGB(36, 138, 86) or Color3.fromRGB(40, 45, 62)
+end
+
+local function refreshAllToggleVisuals()
+	for _, entry in ipairs(toggleButtons) do
+		syncToggleVisual(entry)
 	end
-	local btn = mkButton(label, function(b)
+end
+
+local function mkToggle(label: string, getter: () -> boolean, setter: (boolean) -> ())
+	local btn = mkButton(label, function()
 		setter(not getter())
-		render(b)
+		refreshAllToggleVisuals()
 		saveSettings()
 	end)
-	render(btn)
+	local entry = { label = label, getter = getter, btn = btn }
+	table.insert(toggleButtons, entry)
+	syncToggleVisual(entry)
 end
 
 mkToggle("ระบบฟาร์มหลัก", function() return State.Enabled end, function(v)
@@ -1033,36 +1194,41 @@ mkToggle("กันน้ำ", function() return State.WaterWalk end, function(v
 local draggingSlider = false
 
 local sliderBox = Instance.new("Frame")
-sliderBox.Size = UDim2.new(1, -6, 0, 42)
+sliderBox.Size = UDim2.new(1, -6, 0, 44)
 sliderBox.LayoutOrder = nextOrder()
-sliderBox.BackgroundColor3 = Color3.fromRGB(36, 36, 46)
+sliderBox.BackgroundColor3 = Color3.fromRGB(32, 36, 50)
+sliderBox.BackgroundTransparency = 0.14
+sliderBox.ZIndex = 4
 sliderBox.Parent = body
-Instance.new("UICorner", sliderBox).CornerRadius = UDim.new(0, 6)
+Instance.new("UICorner", sliderBox).CornerRadius = UDim.new(0, 7)
 
 local sliderLabel = Instance.new("TextLabel")
 sliderLabel.Size = UDim2.new(1, -12, 0, 18)
-sliderLabel.Position = UDim2.fromOffset(6, 2)
+sliderLabel.Position = UDim2.fromOffset(8, 3)
 sliderLabel.BackgroundTransparency = 1
-sliderLabel.TextColor3 = Color3.fromRGB(160, 225, 255)
+sliderLabel.TextColor3 = Color3.fromRGB(165, 225, 255)
 sliderLabel.Font = Enum.Font.GothamBold
 sliderLabel.TextSize = 12
 sliderLabel.TextXAlignment = Enum.TextXAlignment.Left
 sliderLabel.Text = ("ความสูงตอนฟาม: %.1f studs"):format(Config.AttackHeight)
+sliderLabel.ZIndex = 5
 sliderLabel.Parent = sliderBox
 
 local track = Instance.new("TextButton")
-track.Size = UDim2.new(1, -14, 0, 12)
-track.Position = UDim2.fromOffset(7, 23)
-track.BackgroundColor3 = Color3.fromRGB(55, 55, 70)
+track.Size = UDim2.new(1, -16, 0, 12)
+track.Position = UDim2.fromOffset(8, 24)
+track.BackgroundColor3 = Color3.fromRGB(55, 60, 78)
 track.Text = ""
 track.AutoButtonColor = false
+track.ZIndex = 5
 track.Parent = sliderBox
 Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
 local fill = Instance.new("Frame")
 fill.Size = UDim2.new(0, 0, 1, 0)
-fill.BackgroundColor3 = Color3.fromRGB(50, 150, 240)
+fill.BackgroundColor3 = Color3.fromRGB(70, 165, 255)
 fill.BorderSizePixel = 0
+fill.ZIndex = 6
 fill.Parent = track
 Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
@@ -1072,6 +1238,7 @@ knob.AnchorPoint = Vector2.new(0.5, 0.5)
 knob.Position = UDim2.new(0, 0, 0.5, 0)
 knob.BackgroundColor3 = Color3.new(1, 1, 1)
 knob.BorderSizePixel = 0
+knob.ZIndex = 7
 knob.Parent = track
 Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
@@ -1159,6 +1326,7 @@ resultsFrame.AutomaticSize = Enum.AutomaticSize.Y
 resultsFrame.LayoutOrder = nextOrder()
 resultsFrame.BackgroundTransparency = 1
 resultsFrame.Visible = false
+resultsFrame.ZIndex = 4
 resultsFrame.Parent = body
 
 local resultsLayout = Instance.new("UIListLayout", resultsFrame)
@@ -1197,6 +1365,7 @@ local function rebuildToolButtons()
 	autoItem.Font = Enum.Font.GothamBold
 	autoItem.TextSize = 12
 	autoItem.Text = (isAuto and "✓ " or "") .. "อัตโนมัติ (ตามที่ถือ/ช่องแรก)"
+	autoItem.ZIndex = 5
 	autoItem.Parent = resultsFrame
 	Instance.new("UICorner", autoItem).CornerRadius = UDim.new(0, 5)
 	autoItem.MouseButton1Click:Connect(function()
@@ -1215,6 +1384,7 @@ local function rebuildToolButtons()
 		item.Font = Enum.Font.Gotham
 		item.TextSize = 12
 		item.Text = (isSelected and "✓ " or "") .. t.Name
+		item.ZIndex = 5
 		item.Parent = resultsFrame
 		Instance.new("UICorner", item).CornerRadius = UDim.new(0, 5)
 		item.MouseButton1Click:Connect(function()
@@ -1232,7 +1402,7 @@ toolPickerBtn = mkButton(getToolPickerLabel(), function()
 	toolPickerOpen = not toolPickerOpen
 	rebuildToolButtons()
 end)
-toolPickerBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 36)
+toolPickerBtn.BackgroundColor3 = Color3.fromRGB(64, 56, 36)
 toolPickerBtn.TextColor3 = Color3.fromRGB(255, 225, 130)
 orderIdx = resultsFrame.LayoutOrder
 
@@ -1268,45 +1438,118 @@ local statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, -6, 0, 46)
 statusLabel.LayoutOrder = nextOrder()
 statusLabel.BackgroundTransparency = 1
-statusLabel.TextColor3 = Color3.fromRGB(180, 220, 255)
+statusLabel.TextColor3 = Color3.fromRGB(185, 225, 255)
 statusLabel.Font = Enum.Font.Gotham
 statusLabel.TextSize = 12
 statusLabel.TextWrapped = true
 statusLabel.TextXAlignment = Enum.TextXAlignment.Left
 statusLabel.TextYAlignment = Enum.TextYAlignment.Top
 statusLabel.Text = ("สถานะ: %s\nเลเวล: %d"):format(State.Status, getLevel())
+statusLabel.ZIndex = 4
 statusLabel.Parent = body
 
 local close = Instance.new("TextButton")
 close.Size = UDim2.fromOffset(24, 24)
-close.Position = UDim2.new(1, -28, 0, 2)
+close.Position = UDim2.new(1, -28, 0, 4)
 close.Text = "-"
-close.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+close.BackgroundColor3 = Color3.fromRGB(52, 58, 78)
 close.TextColor3 = Color3.new(1, 1, 1)
-close.Parent = frame
-Instance.new("UICorner", close)
+close.ZIndex = 5
+close.Parent = topBar
+Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
 local minimized = false
 close.MouseButton1Click:Connect(function()
 	minimized = not minimized
 	body.Visible = not minimized
-	frame.Size = minimized and UDim2.fromOffset(PANEL_W, 30) or UDim2.fromOffset(PANEL_W, PANEL_H)
+	frame.Size = minimized and UDim2.fromOffset(PANEL_W, 32) or UDim2.fromOffset(PANEL_W, PANEL_H)
 end)
 
--- ลากย้าย UI (ไม่แย่งตอนกำลังลาก Slider)
-do
-	local dragging, dragStart, startPos = false, Vector2.zero, frame.Position
-	table.insert(connections, frame.InputBegan:Connect(function(i: InputObject)
-		if draggingSlider then return end
+--------------------------------------------------------------------
+-- UI เล็กแยกสำหรับปุ่มเปิดปิด (ใช้รูปพื้นหลังเดียวกัน)
+--------------------------------------------------------------------
+local miniGui = Instance.new("ScreenGui")
+miniGui.Name = "PR_ToggleMiniUI"
+miniGui.ResetOnSpawn = false
+pcall(function() miniGui.Parent = (gethui and gethui()) or CoreGui end)
+if not miniGui.Parent then miniGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+local miniFrame = Instance.new("Frame")
+miniFrame.Size = UDim2.fromOffset(148, 44)
+miniFrame.Position = UDim2.fromOffset(348, 95)
+miniFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
+miniFrame.BorderSizePixel = 0
+miniFrame.Active = true
+miniFrame.ClipsDescendants = true
+miniFrame.Parent = miniGui
+Instance.new("UICorner", miniFrame).CornerRadius = UDim.new(0, 10)
+
+local miniStroke = Instance.new("UIStroke")
+miniStroke.Color = Color3.fromRGB(95, 145, 255)
+miniStroke.Thickness = 1.2
+miniStroke.Transparency = 0.35
+miniStroke.Parent = miniFrame
+
+local miniBgImg = attachSharedBackground(miniFrame)
+
+local miniBtn = Instance.new("TextButton")
+miniBtn.Size = UDim2.new(1, -8, 1, -8)
+miniBtn.Position = UDim2.fromOffset(4, 4)
+miniBtn.BackgroundTransparency = 0.35
+miniBtn.Font = Enum.Font.GothamBold
+miniBtn.TextSize = 12
+miniBtn.TextColor3 = Color3.new(1, 1, 1)
+miniBtn.ZIndex = 4
+miniBtn.Parent = miniFrame
+Instance.new("UICorner", miniBtn).CornerRadius = UDim.new(0, 7)
+
+local function syncMiniButton()
+	if State.Enabled then
+		miniBtn.Text = "● AUTO FARM: ON"
+		miniBtn.BackgroundColor3 = Color3.fromRGB(36, 138, 86)
+	else
+		miniBtn.Text = "○ AUTO FARM: OFF"
+		miniBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 68)
+	end
+end
+syncMiniButton()
+
+miniBtn.MouseButton1Click:Connect(function()
+	State.Enabled = not State.Enabled
+	if not State.Enabled then
+		setStatus("ปิดอยู่")
+		State.HoldPosition = nil
+		anchorPart.Parent = nil
+	end
+	refreshAllToggleVisuals()
+	syncMiniButton()
+	saveSettings()
+end)
+
+-- โหลดพื้นหลังให้แสดงทันทีตั้งแต่แรกและอัปเดตทั้ง UI หลัก + UI เล็ก
+task.spawn(function()
+	local finalImg = resolveBackgroundImage()
+	if alive then
+		resolvedBgId = finalImg
+		mainBgImg.Image = finalImg
+		miniBgImg.Image = finalImg
+	end
+end)
+
+-- ลากย้ายทั้ง UI หลัก และ UI เล็กแยกกันได้อย่างอิสระ
+local function makeDraggable(targetFrame: Frame, ignoreSlider: boolean)
+	local dragging, dragStart, startPos = false, Vector2.zero, targetFrame.Position
+	table.insert(connections, targetFrame.InputBegan:Connect(function(i: InputObject)
+		if ignoreSlider and draggingSlider then return end
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			dragStart = Vector2.new(i.Position.X, i.Position.Y)
-			startPos = frame.Position
+			startPos = targetFrame.Position
 		end
 	end))
 	table.insert(connections, UserInputService.InputChanged:Connect(function(i: InputObject)
-		if dragging and not draggingSlider and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		if dragging and not (ignoreSlider and draggingSlider) and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 			local d = Vector2.new(i.Position.X, i.Position.Y) - dragStart
-			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			targetFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
 	end))
 	table.insert(connections, UserInputService.InputEnded:Connect(function(i: InputObject)
@@ -1316,10 +1559,14 @@ do
 	end))
 end
 
+makeDraggable(frame, true)
+makeDraggable(miniFrame, false)
+
 task.spawn(function()
 	while alive do
 		pcall(function()
 			statusLabel.Text = ("สถานะ: %s\nเลเวล: %d"):format(State.Status, getLevel())
+			syncMiniButton()
 		end)
 		task.wait(0.3)
 	end
@@ -1378,6 +1625,7 @@ genv.__PR_AUTOFARM = {
 		State.HoldPosition = nil
 		for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 		pcall(function() gui:Destroy() end)
+		pcall(function() miniGui:Destroy() end)
 		pcall(function() waterPart:Destroy() end)
 		pcall(function() anchorPart:Destroy() end)
 	end,
