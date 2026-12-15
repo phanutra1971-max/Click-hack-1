@@ -101,19 +101,19 @@ local Islands: { Island } = {
 }
 
 local Config = {
-	AttackHeight = -5,
+	AttackHeight = -4.5,
 	QuestRefresh = 10,
 	FruitScanDelay = 0.1,
 	SwapTool = true,
-	Burst = 1,
+	Burst = 2,
 	SwapEvery = 1,
 	AttackDelay = 0,
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
-	MissingTimeout = 1,
+	MissingTimeout = 10,
 	SecondaryRadius = 500,
-	BlacklistTime = 1,
+	BlacklistTime = 10,
 	DefaultSlot = 1,
 	AntiFall = true,
 }
