@@ -43,17 +43,17 @@ local Config = {
 	QuestRefresh = 1,
 	FruitScanDelay = 0.08,
 	SwapTool = true,
-	Burst = 5,              -- ระดับความเร็ว 1-5 (อ้างอิง SpeedTable)
+	Burst = 1,              -- ระดับความเร็ว 1-5 (อ้างอิง SpeedTable)
 	YieldBetweenSteps = false, -- true = เว้น 1 เฟรมระหว่าง ถือ>ยิง>วาง (ช้าลงแต่ชัวร์ขึ้นถ้าดาเมจไม่เข้า)
-	SwapEvery = 3,          -- สลับ ถือ/เก็บ ทุกรอบยิง
+	SwapEvery = 1,          -- สลับ ถือ/เก็บ ทุกรอบยิง
 	SpeedTable = {          -- ความเร็วตี x1..x5: wait = หน่วงต่อรอบ (วินาที), n = จำนวนรอบ(ถือ>ยิง>เก็บ)ต่อครั้ง
 		{ wait = 0.1,    n = 1 },
 		{ wait = 0.01,   n = 1 },
 		{ wait = 0.001,  n = 2 },
 		{ wait = 0.0001, n = 4 }, -- 1 รอบเต็ม (หมัด 1-4)
-		{ wait = 0,      n = 8 }, -- x5 สูงสุด: ทุกเฟรม (Roblox รอได้เร็วสุด 1 เฟรม) ไม่ค้าง
-	},
-	StatInterval = 0.01,
+		{ wait = 0,      n = 10 }, -- x5 สูงสุด: ทุกเฟรม (Roblox รอได้เร็วสุด 1 เฟรม) ไม่ค้าง
+	}
+	StatInterval = 0,
 	CandyFruitInterval = 0.3,
 	BFRandomInterval = 10,
 	AttackDelay = 0,
