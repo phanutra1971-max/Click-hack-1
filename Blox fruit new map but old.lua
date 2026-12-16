@@ -1,8 +1,3 @@
-if game.PlaceId ~= 75616037906915 then
-	game:GetService("Players").LocalPlayer:Kick("ไม่ใช่แมพนี้นะ งื้อๆ")
-	return
-end
-
 local genv = (getgenv and getgenv() or _G) :: any
 if genv.__PR_AUTOFARM then
 	pcall(function() genv.__PR_AUTOFARM.Destroy() end)
