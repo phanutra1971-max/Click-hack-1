@@ -32,18 +32,18 @@ local Config = {
 	LicenseUrl = "https://kaimook-license.xanda7621.workers.dev/",
 	TrialDays = 3,
 	PingInterval = 30,
-	AdminNames = { "Epic_6gKUm", "" },
+	AdminNames = { "Epic_6gKUm", "aoyuiop_yui" },
 	KickMessage = "หมดเวลาทดลองใช้ 3 วันแล้ว — อ้อนแอดมินสิ ;-;",
 	BusoDelayAfterSpawn = 2,
 	ExpBuyInterval = 0.3,
 
 	AttackHeight = 8,
-	MinAttackHeight = -10,
+	MinAttackHeight = 2,
 	MaxAttackHeight = 25,
 	QuestRefresh = 1,
 	FruitScanDelay = 0.08,
 	SwapTool = true,
-	Burst = 1,              -- ระดับความเร็ว 1-5 (อ้างอิง SpeedTable)
+	Burst = 5,              -- ระดับความเร็ว 1-5 (อ้างอิง SpeedTable)
 	YieldBetweenSteps = false, -- true = เว้น 1 เฟรมระหว่าง ถือ>ยิง>วาง (ช้าลงแต่ชัวร์ขึ้นถ้าดาเมจไม่เข้า)
 	SwapEvery = 1,          -- สลับ ถือ/เก็บ ทุกรอบยิง
 	SpeedTable = {          -- ความเร็วตี x1..x5: wait = หน่วงต่อรอบ (วินาที), n = จำนวนรอบ(ถือ>ยิง>เก็บ)ต่อครั้ง
@@ -51,9 +51,9 @@ local Config = {
 		{ wait = 0.01,   n = 1 },
 		{ wait = 0.001,  n = 2 },
 		{ wait = 0.0001, n = 4 }, -- 1 รอบเต็ม (หมัด 1-4)
-		{ wait = 0,      n = 10 }, -- x5 สูงสุด: ทุกเฟรม (Roblox รอได้เร็วสุด 1 เฟรม) ไม่ค้าง
-	}
-	StatInterval = 0,
+		{ wait = 0,      n = 8 }, -- x5 สูงสุด: ทุกเฟรม (Roblox รอได้เร็วสุด 1 เฟรม) ไม่ค้าง
+	},
+	StatInterval = 0.01,
 	CandyFruitInterval = 0.3,
 	BFRandomInterval = 10,
 	AttackDelay = 0,
@@ -856,61 +856,48 @@ end
 
 -- ตี M1 รัวๆ + สลับถือ/เก็บอาวุธไวๆ แบบไม่ค้าง
 local function getM1Remote(tool: Tool): RemoteEvent?
-	local r = tool:FindFirstChild("M1Remote", true)
-	if r and r:IsA("RemoteEvent") then return r end
-	local g = ReplicatedStorage:FindFirstChild("M1Remote", true)
-	if g and g:IsA("RemoteEvent") then return g end
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+-- ตั้งค่าความถี่ของ task.wait() (แก้ตัวเลขได้ตามต้องการ)
+local FIRE_ARG = 1
+
+-- ตัดลูปเก่าอัตโนมัติเมื่อรันสคริปต์ซ้ำ
+getgenv().PureM1Session = (getgenv().PureM1Session or 0) + 1
+local currentSession = getgenv().PureM1Session
+getgenv().PureM1Enabled = true -- ตั้งเป็น false เพื่อหยุดการทำงาน
+
+-- 1. ฟังก์ชันตรวจจับของที่ถืออยู่และหา M1Remote
+local function detectEquippedM1Remote()
+	local char = LocalPlayer.Character
+	if not char then
+		return nil
+	end
+
+	for _, item in ipairs(char:GetChildren()) do
+		if item:IsA("Tool") then
+			local remote = item:FindFirstChild("M1Remote") or item:FindFirstChild("M1Remote", true)
+			if remote and remote:IsA("RemoteEvent") then
+				return remote
+			end
+		end
+	end
+
 	return nil
 end
 
-local function attackLoop()
-	local slot = 0 -- 1..4 วนไปเรื่อย ทีละหมัด
-	while alive do
-		local spd = Config.SpeedTable[math.clamp(Config.Burst, 1, #Config.SpeedTable)]
-		if State.Enabled and State.AutoFarm and not State.FruitBusy then
-			local ok, err = pcall(function()
-				local enemy = currentEnemy
-				if not enemy or not enemy.Parent then return end
-				local eh = enemy:FindFirstChildOfClass("Humanoid")
-				if not eh or eh.Health <= 0 then return end
-
-				local tool = getAttackTool()
-				local ch, ahrp, hum = getChar()
-				if not tool or not ch or not hum or not ahrp then return end
-
-				local aer = enemy:FindFirstChild("HumanoidRootPart")
-				if not aer or not aer:IsA("BasePart") or (ahrp.Position - aer.Position).Magnitude > 30 then return end
-
-				local m1 = getM1Remote(tool)
-				if not m1 then return end
-
-				for _ = 1, spd.n do
-					if not alive or not State.Enabled or not State.AutoFarm then break end
-					if not enemy.Parent or eh.Health <= 0 then break end
-
-					slot = slot % 4 + 1
-					-- ถือ > ยิงหมัดที่ slot > วาง   (วนหมัด 1,2,3,4,1,2,...)
-					selfEquip = true
-					if tool.Parent ~= ch then hum:EquipTool(tool) end
-					selfEquip = false
-					if Config.YieldBetweenSteps then RunService.Heartbeat:Wait() end
-
-					m1:FireServer(slot)
-
-					if Config.YieldBetweenSteps then RunService.Heartbeat:Wait() end
-					if Config.SwapTool then
-						selfEquip = true
-						hum:UnequipTools()
-						selfEquip = false
-					end
-				end
+-- 2. ลูปยิง M1 เลข 1 ด้วย task.wait()
+task.spawn(function()
+	while getgenv().PureM1Session == currentSession and getgenv().PureM1Enabled do
+		local remote = detectEquippedM1Remote()
+		if remote then
+			pcall(function()
+				remote:FireServer(FIRE_ARG)
 			end)
-			selfEquip = false
-			if not ok then warn("[AutoFarm:attack]", err) end
 		end
-		task.wait(spd.wait + Config.AttackDelay)
+		task.wait()
 	end
-end
+end)
 
 local noclipParts: { BasePart } = {}
 local lastNoclip = 0
