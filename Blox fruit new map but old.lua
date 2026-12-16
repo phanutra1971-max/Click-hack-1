@@ -38,14 +38,14 @@ local Config = {
 	ExpBuyInterval = 0.3,
 
 	AttackHeight = 8,
-	MinAttackHeight = 2,
+	MinAttackHeight = -10,
 	MaxAttackHeight = 25,
 	QuestRefresh = 1,
 	FruitScanDelay = 0.08,
 	SwapTool = true,
-	Burst = 1,              -- ระดับความเร็ว 1-5 (อ้างอิง SpeedTable)
+	Burst = 5,              -- ระดับความเร็ว 1-5 (อ้างอิง SpeedTable)
 	YieldBetweenSteps = false, -- true = เว้น 1 เฟรมระหว่าง ถือ>ยิง>วาง (ช้าลงแต่ชัวร์ขึ้นถ้าดาเมจไม่เข้า)
-	SwapEvery = 2,          -- สลับ ถือ/เก็บ ทุกรอบยิง
+	SwapEvery = 3,          -- สลับ ถือ/เก็บ ทุกรอบยิง
 	SpeedTable = {          -- ความเร็วตี x1..x5: wait = หน่วงต่อรอบ (วินาที), n = จำนวนรอบ(ถือ>ยิง>เก็บ)ต่อครั้ง
 		{ wait = 0.1,    n = 1 },
 		{ wait = 0.01,   n = 1 },
