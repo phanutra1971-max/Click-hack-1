@@ -46,11 +46,18 @@ local Config = {
 	MinAttackHeight = 2,
 	MaxAttackHeight = 25,
 	QuestRefresh = 1,
-	FruitScanDelay = 0.1,
-	SwapTool = true,
+	FruitScanDelay = 0,       -- ตัดสินใจทุกเฟรม (0 = task.wait() 1 เฟรม)
+	FruitScanInterval = 0.25, -- สแกนหาผลไม้ถี่แค่นี้ (กันหน่วง)
+	SwapTool = true,          -- สลับ ถือ/เก็บ อาวุธรัวๆ ระหว่างตี
 	Burst = 5,
-	SwapEvery = 2,
+	SwapEvery = 2,            -- โหมดสลับ: ยิงกี่เฟรมต่อการถือ 1 ครั้ง (ถือ > ยิง x SwapEvery > เก็บ > ถือ ...)
+	SwapWatchdog = 5,         -- ถ้าสลับแล้ว 5 วิ ศัตรูไม่เสียเลือดเลย -> ปิดสลับอัตโนมัติ (ตีแบบถือค้างแทน)
 	AttackDelay = 0,
+	-- ===== ระบบล่าบอส =====
+	HuntMinLevel = 175,       -- เลเวลต่ำกว่านี้ไม่วนกลับไปล่าบอส
+	WatchInterval = 3,        -- เช็คบอสที่ยังไม่โหลดทีละตัวทุก ๆ กี่วินาที (หมุนเวียน)
+	BossAliveTTL = 30,        -- จำว่าบอสเกิดไว้กี่วินาที
+	HuntBosses = { "Warden", "Chief Warden", "Swan", "Magma Admiral", "Fishman Lord", "Wysper", "Thunder God", "Cyborg" },
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
@@ -227,6 +234,7 @@ local State = {
 	SelectedTool = saved.SelectedTool,
 	AutoBuso = saved.AutoBuso,
 	AutoExp = saved.AutoExp,
+	HuntEnabled = true,
 	Status = saved.Enabled and "กำลังทำงาน" or "ปิดอยู่",
 	Target = nil :: Mob?,
 	TargetIsland = nil :: Island?,
@@ -360,11 +368,24 @@ end
 --------------------------------------------------------------------
 -- เลือกเป้าหมายหลักแบบยึดตัวเดิมเป็นหลัก + ลดระดับเมื่อบอสไม่เกิด
 --------------------------------------------------------------------
+local HuntSet: { [string]: boolean } = {}
+for _, n in ipairs(Config.HuntBosses) do HuntSet[n] = true end
+
+-- รายชื่อบอสล่า เรียงเลเวลมาก -> น้อย (EXP เยอะสุดก่อน)
+local HuntList: { { Mob: Mob, Island: Island } } = {}
+for _, isl in ipairs(Islands) do
+	for _, m in ipairs(isl.Mobs) do
+		if HuntSet[m.Name] then table.insert(HuntList, { Mob = m, Island = isl }) end
+	end
+end
+table.sort(HuntList, function(a, b) return a.Mob.Level > b.Mob.Level end)
+
 local function allMobsSorted(): { { Mob: Mob, Island: Island } }
 	local list = {}
 	for _, isl in ipairs(Islands) do
 		for _, m in ipairs(isl.Mobs) do
-			if m.Name ~= Config.SaberBossName then
+			-- บอสล่าไม่อยู่ในลิสต์ฟามหลัก (ไปตีตอนมันเกิดเท่านั้น) / Saber แยกเป็นโหมดของตัวเอง
+			if m.Name ~= Config.SaberBossName and not HuntSet[m.Name] then
 				table.insert(list, { Mob = m, Island = isl })
 			end
 		end
@@ -476,74 +497,24 @@ local function bossAlive(mob: Mob): boolean
 	return isAlive
 end
 
+-- ฟามหลัก: มอนเลเวลสูงสุดที่ <= เลเวลเรา (บอสล่าไม่นับ เพราะไปตีตอนเกิดเท่านั้น)
+-- บอสธรรมดา (Gorilla King/Bobby/Yeti) ถ้าไม่เกิดให้ลดไปตัวที่ต่ำกว่า 1 ขั้น
 local function pickTarget(): (Mob?, Island?)
 	local lv = getLevel()
-
-	if State.Target and State.TargetIsland then
-		local curMob = State.Target
-		local bl = Blacklist[curMob.Name]
-		local notBlacklisted = not bl or os.clock() >= bl
-		if notBlacklisted and curMob.Level <= lv then
-			local higherAvailable = false
-			for _, e in ipairs(SortedMobs) do
-				if e.Mob.Level > curMob.Level and e.Mob.Level <= lv then
-					local eBl = Blacklist[e.Mob.Name]
-					if not (eBl and os.clock() < eBl) then
-						if not e.Mob.Boss or bossAlive(e.Mob) then
-							higherAvailable = true
-							break
-						end
-					end
-				end
-			end
-			if not higherAvailable then
-				if curMob.Boss and not bossAlive(curMob) then
-					local lowerInIsland: { Mob } = {}
-					for _, m in ipairs(State.TargetIsland.Mobs) do
-						if m.Number < curMob.Number and m.Level <= lv then
-							table.insert(lowerInIsland, m)
-						end
-					end
-					table.sort(lowerInIsland, function(x, y) return x.Number > y.Number end)
-					for _, m in ipairs(lowerInIsland) do
-						if not m.Boss or bossAlive(m) then
-							return m, State.TargetIsland
-						end
-					end
-				end
-				return curMob, State.TargetIsland
-			end
-		end
-	end
-
-	local chosen: { Mob: Mob, Island: Island }? = nil
-	for _, e in ipairs(SortedMobs) do
+	local chosenIdx = 0
+	for i, e in ipairs(SortedMobs) do
 		local bl = Blacklist[e.Mob.Name]
 		if bl and os.clock() < bl then continue end
-		if e.Mob.Level <= lv then chosen = e end
+		if e.Mob.Level <= lv then chosenIdx = i end
 	end
-	if not chosen then chosen = SortedMobs[1] end
-	if not chosen then return nil, nil end
-
+	if chosenIdx == 0 then
+		local f = SortedMobs[1]
+		return f and f.Mob, f and f.Island
+	end
+	local chosen = SortedMobs[chosenIdx]
 	local mob, isl = chosen.Mob, chosen.Island
-	if mob.Boss then
-		if bossAlive(mob) then
-			return mob, isl
-		end
-		local lowerInIsland: { Mob } = {}
-		for _, m in ipairs(isl.Mobs) do
-			if m.Number < mob.Number and m.Level <= lv then
-				table.insert(lowerInIsland, m)
-			end
-		end
-		table.sort(lowerInIsland, function(x, y) return x.Number > y.Number end)
-		for _, m in ipairs(lowerInIsland) do
-			if not m.Boss or bossAlive(m) then
-				return m, isl
-			end
-		end
-		local idx = table.find(SortedMobs, chosen) or 1
-		for i = idx - 1, 1, -1 do
+	if mob.Boss and not bossAlive(mob) then
+		for i = chosenIdx - 1, 1, -1 do
 			local c = SortedMobs[i]
 			local bl = Blacklist[c.Mob.Name]
 			if not (bl and os.clock() < bl) then
@@ -554,6 +525,65 @@ local function pickTarget(): (Mob?, Island?)
 		end
 	end
 	return mob, isl
+end
+
+--------------------------------------------------------------------
+-- ล่าบอส: ตัวที่เลเวลถึงและกำลังเกิด -> ไปตีทันที (ได้เควสบอส + EXP เพิ่ม) แล้วกลับไปฟามหลัก
+--------------------------------------------------------------------
+local huntSeen: { [string]: boolean } = {}   -- เคยเห็นตัวนี้เป็นๆ รอบนี้แล้ว (ถ้าหายไป = ตายแล้ว)
+local huntCooldown: { [string]: number } = {}
+
+-- หมุนเช็คบอสที่ยังไม่ถูกโหลด (StreamingEnabled) ทีละตัว ไม่วาป ไม่หน่วง
+local function bossWatcher()
+	local idx = 0
+	while alive do
+		task.wait(Config.WatchInterval)
+		if State.Enabled and State.AutoFarm and not State.FruitBusy and getLevel() >= Config.HuntMinLevel then
+			local lv = getLevel()
+			local n = #HuntList
+			for _ = 1, n do
+				idx = idx % n + 1
+				local e = HuntList[idx]
+				if e.Mob.Level <= lv then
+					if not findAliveEnemy(e.Mob.Name) then
+						pcall(function() LocalPlayer:RequestStreamAroundAsync(e.Mob.Spawn, 3) end)
+						local found = findAliveEnemy(e.Mob.Name) ~= nil
+						bossCache[e.Mob.Name] = { alive = found, t = os.clock() }
+					else
+						bossCache[e.Mob.Name] = { alive = true, t = os.clock() }
+					end
+					break
+				end
+			end
+		end
+	end
+end
+
+-- คืนบอสล่าที่ควรไปตีตอนนี้ (หรือ nil)
+local function huntCandidate(): (Mob?, Island?, Model?)
+	local lv = getLevel()
+	if lv < Config.HuntMinLevel then return nil end
+	for _, e in ipairs(HuntList) do
+		local m = e.Mob
+		if m.Level <= lv and os.clock() >= (huntCooldown[m.Name] or 0) then
+			local model = findAliveEnemy(m.Name)
+			if model then
+				huntSeen[m.Name] = true
+				bossCache[m.Name] = { alive = true, t = os.clock() }
+				return m, e.Island, model
+			elseif huntSeen[m.Name] then
+				-- เคยเห็นแล้วหายไป = ถูกฆ่าแล้ว
+				huntSeen[m.Name] = nil
+				bossCache[m.Name] = { alive = false, t = os.clock() }
+			else
+				local c = bossCache[m.Name]
+				if c and c.alive and os.clock() - c.t < Config.BossAliveTTL then
+					return m, e.Island, nil -- เกิดอยู่แต่ยังไม่โหลดมา: ต้องวาปไปที่จุดเกิด
+				end
+			end
+		end
+	end
+	return nil
 end
 
 --------------------------------------------------------------------
@@ -784,6 +814,7 @@ local function findSecondary(center: Vector3, lv: number, primaryName: string): 
 	return best
 end
 
+local lastFruitScan = 0
 local function priorityLoop()
 	while alive do
 		if State.Enabled then
@@ -795,7 +826,8 @@ local function priorityLoop()
 					return
 				end
 
-				if State.AutoFruit then
+				if State.AutoFruit and os.clock() - lastFruitScan >= Config.FruitScanInterval then
+					lastFruitScan = os.clock()
 					local fruit = findDroppedFruit()
 					if fruit then
 						setEnemyRef(nil)
@@ -827,6 +859,39 @@ local function priorityLoop()
 					setEnemyRef(nil)
 					setStatus("เปิดระบบหลัก (ปิดฟามเลเวล)")
 					return
+				end
+
+				-- ล่าบอส: ถ้ามีบอสที่เลเวลถึงและกำลังเกิด ไปตีก่อนเสมอ (พร้อมรับเควสบอส)
+				if State.HuntEnabled ~= false then
+					local hb, hi, hm = huntCandidate()
+					if hb and hi then
+						if not hm then
+							-- ยังไม่โหลด: วาปไปจุดเกิด ขอให้เกมโหลด แล้วรอสั้นๆ
+							setStatus("บอส " .. hb.Name .. " เกิดแล้ว! กำลังไป...")
+							pcall(function() LocalPlayer:RequestStreamAroundAsync(hb.Spawn, 3) end)
+							local pos = hb.Spawn + Vector3.new(0, 25, 0)
+							hrp.CFrame = CFrame.new(pos)
+							State.HoldPosition = pos
+							local t0 = os.clock()
+							while os.clock() - t0 < 1.5 and not hm do
+								hm = findAliveEnemy(hb.Name)
+								if hm then break end
+								task.wait()
+							end
+							if not hm then
+								bossCache[hb.Name] = { alive = false, t = os.clock() }
+								huntCooldown[hb.Name] = os.clock() + 20
+								return
+							end
+							huntSeen[hb.Name] = true
+						end
+						State.Target = hb
+						State.TargetIsland = hi
+						ensureQuestForPrimary(hb, hi)
+						setEnemyRef(hm)
+						setStatus(("ล่าบอส %s Lv.%d [%s #%d]"):format(hb.Name, hb.Level, tostring(hi.Quest), hb.Number))
+						return
+					end
 				end
 
 				local mob, isl = pickTarget()
@@ -881,8 +946,26 @@ local function priorityLoop()
 	end
 end
 
+local cachedTool: Tool? = nil
+local cachedToolAt = 0
+local function attackTool(): Tool?
+	-- เลือกอาวุธใหม่ทุก 0.5 วิ (ไม่เรียงลิสต์ทุกเฟรมให้หน่วง)
+	if cachedTool and cachedTool.Parent and os.clock() - cachedToolAt < 0.5 then return cachedTool end
+	cachedTool = getAttackTool()
+	cachedToolAt = os.clock()
+	return cachedTool
+end
+
 local function attackLoop()
-	local n = 0
+	local lastEquipClock = 0
+	local rounds = 0
+	local phase = 0           -- โหมดสลับ: 0=ถือ 1=ยิง 2=เก็บ
+	local fireFrames = 0
+	local swapOK = true
+	local watchEnemy: Model? = nil
+	local watchHealth = 0
+	local watchSince = 0
+	local lastDamage = 0
 	while alive do
 		if State.Enabled and State.AutoFarm and not State.FruitBusy then
 			local ok, err = pcall(function()
@@ -890,37 +973,85 @@ local function attackLoop()
 				if not enemy or not enemy.Parent then return end
 				local eh = enemy:FindFirstChildOfClass("Humanoid")
 				if not eh or eh.Health <= 0 then return end
-				local tool = getAttackTool()
+				local tool = attackTool()
 				local ch, ahrp, hum = getChar()
 				if not tool or not ch or not hum or not ahrp then return end
 				local aer = enemy:FindFirstChild("HumanoidRootPart")
-				if not aer or not aer:IsA("BasePart") or (ahrp.Position - aer.Position).Magnitude > 25 then return end
+				if not aer or not aer:IsA("BasePart") or (ahrp.Position - aer.Position).Magnitude > 25 then watchEnemy = nil return end
+
+				-- ตัวเฝ้าระวัง: ถ้าสลับ ถือ/เก็บ แล้วศัตรูไม่เสียเลือดเลย -> ปิดสลับ ใช้ถือค้างแทน
+				if watchEnemy ~= enemy then
+					watchEnemy = enemy
+					watchHealth = eh.Health
+					watchSince = os.clock()
+					lastDamage = os.clock()
+				elseif eh.Health < watchHealth then
+					lastDamage = os.clock()
+				end
+				watchHealth = eh.Health
+				if Config.SwapTool and swapOK and os.clock() - lastDamage > Config.SwapWatchdog and os.clock() - watchSince > Config.SwapWatchdog then
+					swapOK = false
+					setStatus("สลับถือ/เก็บไม่ลดเลือด -> ใช้ถือค้างแทน")
+				end
 
 				local m1 = tool:FindFirstChild("M1Remote")
 				if not (m1 and m1:IsA("RemoteEvent")) then
 					m1 = ReplicatedStorage:FindFirstChild("M1Remote", true)
 				end
-				for _ = 1, math.max(1, Config.Burst) do
-					selfEquip = true
-					if tool.Parent ~= ch then hum:EquipTool(tool) end
-					n += 1
-					if Config.SwapTool and n % math.max(1, Config.SwapEvery) == 0 then
-						hum:UnequipTools()
-						hum:EquipTool(tool)
-					end
-					selfEquip = false
-					if m1 and m1:IsA("RemoteEvent") then
+				if not (m1 and m1:IsA("RemoteEvent")) then return end
+
+				local swapping = Config.SwapTool and swapOK
+
+				if swapping then
+					-- โหมดรัว: เฟรม1 ถือ -> เฟรม2..n ยิง 1-4 -> เฟรมสุดท้าย เก็บ -> วนทุกเฟรม (Heartbeat = wait(0))
+					if phase == 0 then
+						if tool.Parent ~= ch then
+							selfEquip = true
+							hum:EquipTool(tool)
+							selfEquip = false
+						end
+						fireFrames = 0
+						phase = 1
+					elseif phase == 1 then
+						if tool.Parent ~= ch then phase = 0 return end
 						m1:FireServer(1)
 						m1:FireServer(2)
 						m1:FireServer(3)
 						m1:FireServer(4)
+						fireFrames += 1
+						if fireFrames >= math.max(1, Config.SwapEvery) then phase = 2 end
+					else
+						selfEquip = true
+						hum:UnequipTools()
+						selfEquip = false
+						phase = 0
 					end
+					return
+				end
+
+				-- โหมดถือค้าง (สำรอง / ปิดสลับ): ถือก่อน รอ 0.1 วิ แล้วยิงเป็นชุด
+				if tool.Parent ~= ch then
+					selfEquip = true
+					hum:EquipTool(tool)
+					selfEquip = false
+					lastEquipClock = os.clock()
+					return
+				end
+				if os.clock() - lastEquipClock < 0.1 then return end
+				for i = 1, math.max(1, Config.Burst) do
+					if not (tool.Parent == ch and enemy.Parent and eh.Health > 0) then break end
+					m1:FireServer(1)
+					m1:FireServer(2)
+					m1:FireServer(3)
+					m1:FireServer(4)
+					if i < Config.Burst then RunService.Heartbeat:Wait() end
 				end
 			end)
 			selfEquip = false
 			if not ok then warn("[AutoFarm:attack]", err) end
 		end
-		task.wait(Config.AttackDelay)
+		RunService.Heartbeat:Wait()
+		if Config.AttackDelay > 0 then task.wait(Config.AttackDelay) end
 	end
 end
 
@@ -1043,22 +1174,25 @@ local function isAdminName(): boolean
 end
 local IS_ADMIN = isAdminName()
 
+local lastApiError = ""
 local function api(path: string, body: any, useToken: boolean?): any
 	local fn = httpFn()
-	if not fn or Config.LicenseUrl == "" then return nil end
+	if Config.LicenseUrl == "" then return nil end
+	if not fn then lastApiError = "ตัวรันไม่มีฟังก์ชัน request/http_request" return nil end
 	local headers: any = { ["Content-Type"] = "application/json" }
 	if useToken or adminToken ~= "" then headers["X-Admin-Token"] = adminToken end
 	local ok, res = pcall(fn, {
-		Url = Config.LicenseUrl .. path,
+		Url = (Config.LicenseUrl :: string):gsub("%s+", ""):gsub("/+$", "") .. path,
 		Method = "POST",
 		Headers = headers,
 		Body = HttpService:JSONEncode(body),
 	})
-	if not ok or not res then return nil end
+	if not ok or not res then lastApiError = "request ล้มเหลว: " .. tostring(res) return nil end
 	local code = res.StatusCode or 0
-	if code < 200 or code >= 300 then return nil end
+	if code < 200 or code >= 300 then lastApiError = "HTTP " .. tostring(code) .. " " .. tostring(res.Body):sub(1, 80) return nil end
 	local okd, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
 	if okd then return data end
+	lastApiError = "ตอบกลับไม่ใช่ JSON: " .. tostring(res.Body):sub(1, 80)
 	return nil
 end
 
@@ -1096,11 +1230,17 @@ local function ping(): boolean
 		writeTextFile(LICENSE_CACHE_FILE, HttpService:JSONEncode({ exp = data.expiresAt, uid = LocalPlayer.UserId }))
 		return true
 	end
+	if data and not data.ok then lastApiError = "เซิร์ฟเวอร์ปฏิเสธ: " .. tostring(data.error) end
 	return false
 end
 
 if License.Enabled then
-	local okFirst = ping()
+	local okFirst = false
+	for attempt = 1, 3 do
+		okFirst = ping()
+		if okFirst then break end
+		task.wait(2)
+	end
 	if not okFirst then
 		-- เซิร์ฟเวอร์เข้าไม่ได้: ใช้ค่าที่จำไว้ในเครื่อง (ถ้าไม่เคยมีเลย = ไม่ให้ใช้)
 		local raw = readTextFile(LICENSE_CACHE_FILE)
@@ -1113,7 +1253,8 @@ if License.Enabled then
 		License.ServerNow = os.time()
 		License.FetchedClock = os.clock()
 		if exp == 0 then
-			pcall(function() LocalPlayer:Kick("เชื่อมต่อเซิร์ฟเวอร์ใบอนุญาตไม่ได้ — ลองใหม่อีกครั้ง") end)
+			warn("[LICENSE] " .. lastApiError)
+			pcall(function() LocalPlayer:Kick("เชื่อมต่อเซิร์ฟเวอร์ใบอนุญาตไม่ได้ — ลองใหม่อีกครั้ง\n[" .. lastApiError .. "]") end)
 			return
 		end
 	end
@@ -1499,6 +1640,8 @@ addToggle(extraPage, "Auto Buso (เปิดตอนรัน / เกิด�
 	if v then task.spawn(fireBuso) end
 end)
 addToggle(extraPage, "Auto ซื้อ EXP x2 (ทุก 0.3 วิ)", function() return State.AutoExp end, function(v) State.AutoExp = v end)
+addToggle(extraPage, "ล่าบอสวนกลับ (เมื่อบอสเกิด)", function() return State.HuntEnabled end, function(v) State.HuntEnabled = v end)
+addToggle(extraPage, "สลับ ถือ/เก็บ อาวุธรัวๆ", function() return Config.SwapTool end, function(v) Config.SwapTool = v end)
 addToggle(extraPage, "กันตกแมพ / ล็อกตัว", function() return Config.AntiFall end, function(v)
 	Config.AntiFall = v
 	if not v then anchorPart.Parent = nil State.HoldPosition = nil end
@@ -1782,60 +1925,4 @@ task.spawn(function()
 	end
 end)
 
---------------------------------------------------------------------
--- เชื่อม Loop
---------------------------------------------------------------------
-task.spawn(function()
-	while alive do
-		pcall(scanWorld)
-		task.wait(20)
-	end
-end)
-
-if Enemies then
-	table.insert(connections, Enemies.ChildAdded:Connect(function(c)
-		task.spawn(function()
-			local t0 = os.clock()
-			while c.Parent and not c:GetAttribute("SpawnName") and os.clock() - t0 < 2 do task.wait() end
-			local nm = c:GetAttribute("SpawnName")
-			local tgt = State.Target
-			local want = (tgt and nm == tgt.Name) or (State.AutoSaber and nm == Config.SaberBossName)
-			if not want or not State.Enabled then return end
-			local er = c:WaitForChild("HumanoidRootPart", 3)
-			local eh = c:FindFirstChildOfClass("Humanoid")
-			if er and eh and eh.Health > 0 then setEnemyRef(c) end
-		end)
-	end))
-end
-
-pcall(function()
-	local vu = game:GetService("VirtualUser")
-	table.insert(connections, LocalPlayer.Idled:Connect(function()
-		vu:CaptureController()
-		vu:ClickButton2(Vector2.new())
-	end))
-end)
-
-task.spawn(priorityLoop)
-task.spawn(attackLoop)
-
-table.insert(connections, RunService.Heartbeat:Connect(function()
-	local ok, err = pcall(function()
-		moveStep()
-		updateWater()
-		updateAntiFall()
-	end)
-	if not ok then warn("[AutoFarm:heartbeat]", err) end
-end))
-
-genv.__PR_AUTOFARM = {
-	Destroy = function()
-		alive = false
-		State.Enabled = false
-		State.HoldPosition = nil
-		for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
-		pcall(function() gui:Destroy() end)
-		pcall(function() waterPart:Destroy() end)
-		pcall(function() anchorPart:Destroy() end)
-	end,
-}
+---------------------------------------
