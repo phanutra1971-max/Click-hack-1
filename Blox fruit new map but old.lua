@@ -1845,9 +1845,6 @@ pcall(function()
 	end))
 end)
 
-task.spawn(priorityLoop)
-task.spawn(attackLoop)
-
 table.insert(connections, RunService.Heartbeat:Connect(function()
 	local ok, err = pcall(function()
 		moveStep()
