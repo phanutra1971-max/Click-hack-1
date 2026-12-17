@@ -9,6 +9,7 @@ end
 local USER_BG_URL = "https://i.postimg.cc/y8kgVqDg/39e85e934507d9b4300a054b2414dd93.jpg"   -- ลิงก์รูปพื้นหลังแบบตรงๆ (.png/.jpg) ถ้าใส่ จะใช้ก่อน
 local USER_BG_B64 = ""   -- หรือวาง base64 ของรูปตรงนี้ (จะมี data:image/...;base64, นำหน้าหรือขึ้นบรรทัดใหม่ก็ได้)
 -- ถ้าเว้นว่างทั้งสองอย่าง จะใช้รูปเริ่มต้นที่ฝังไว้
+local UI_FALLBACK_TRANSPARENCY = 0.25 -- ตอนไม่มีรูป: พื้นหลังดำ/เทา โปร่งใส 0-1 (0.25 = เห็นพื้นหลังเกมนิดๆ)
 local LOW_LAG_ON_RUN = true -- ลดแลคแบบเบาๆ ตอนรัน (ปิดเงา/เอฟเฟกต์หน้าจอ) ตั้ง false ถ้าไม่ต้องการ
 -- =====================================================================
 
@@ -70,9 +71,10 @@ local Config = {
 	},
 	SaberRiddle1Pos = Vector3.new(-1604.9, 11.2, 161.5),
 	SaberDoorPos = Vector3.new(-1406.0, 31.9, 2.3),
+	SaberNpcPos = { ["Wenlock"] = Vector3.new(1416.3, 86.9, -1286.7), ["Sick Man"] = Vector3.new(1461.7, 85.3, -1390.5), ["Sword Dealer of the East"] = Vector3.new(1432.5, 86.0, -1388.4) },
 	SaberBurnPos = Vector3.new(1114.5, 5.5, 4353.3),
 	SaberRiddle2Pos = Vector3.new(1101.7, 4.6, 4365.3),
-	SaberIcePos = Vector3.new(915.0, -8.6, -1370.1),
+	SaberIcePos = Vector3.new(1394.9, 54.4, -1321.9), -- ตำแหน่ง ParticleDrop (หยดน้ำ) จากดัมพ์ ศูนย์กลางเกาะน้ำแข็ง (915,-8,-1370) เป็นทะเล ห้ามใช้
 	CandyMaxOver = 150,      -- Auto Candy: ข้ามมอนที่เลเวลสูงกว่าเราเกินนี้
 	CandyAllowBosses = true, -- Auto Candy: ตีบอสด้วย
 	PvPSwitch = 10,          -- PvP: ตีคนเดิมกี่วินาทีแล้วเปลี่ยนเป้า
@@ -948,6 +950,7 @@ local function saberDoorOpen(): boolean?
 end
 
 local function saberReady(): boolean
+	if LocalPlayer:GetAttribute("ShanksPuzzleComplete") == true then return true end -- ดัมพ์ของคนที่ทำเสร็จแล้วเป็น true
 	local d = saberDoorOpen()
 	if d == nil then
 		streamTo(Config.SaberDoorPos)
@@ -1017,38 +1020,80 @@ local function saberStep(): boolean
 		local map = workspace:FindFirstChild("Map")
 		local desert = map and map:FindFirstChild("Desert")
 		streamTo(Config.SaberIcePos)
-		task.wait(0.5)
-		local best: Instance? = nil
-		local bestD = math.huge
-		if map then
+		task.wait(0.6)
+
+		-- จุดปล่อยหยดน้ำจริง: ตำแหน่งของ ParticleEmitter ใน ParticleDrop (ไม่ใช้ศูนย์กลางโมเดล)
+		local drop = mapFind("ParticleDrop", "Ice") or mapFind("ParticleDrop")
+		local src = Config.SaberIcePos
+		if drop then
+			local found = false
+			for _, d in ipairs(drop:GetDescendants()) do
+				if d:IsA("ParticleEmitter") then
+					local op = ownerPart(d)
+					if op then src = op.Position found = true break end
+				end
+			end
+			if not found then
+				local tp = targetPart(drop)
+				src = tp and tp.Position or drop:GetPivot().Position
+			end
+		end
+
+		-- หาพื้นใต้จุดหยด แล้วไปยืนตรงนั้น ถือแก้วค้างไว้
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = { ch, waterPart, anchorPart }
+		local ground = workspace:Raycast(src, Vector3.new(0, -300, 0), rp)
+		local stand = (ground and ground.Position or (src - Vector3.new(0, 12, 0))) + Vector3.new(0, 3, 0)
+		hrp.CFrame = CFrame.new(stand)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		State.HoldPosition = stand
+		task.wait(6) -- ยืนรอให้หยดน้ำตกใส่แก้ว
+
+		-- แก้วที่วางอยู่ใกล้จุดหยด (ถ้ามี) ลองจิ้มด้วย
+		if not inventoryHas("water") and map then
+			local best: Instance? = nil
+			local bestD = 120
 			for _, d in ipairs(map:GetDescendants()) do
 				if d.Name == "Cup" and not (desert and d:IsDescendantOf(desert)) then
 					local p = targetPart(d)
 					if p then
-						local dist = (p.Position - Config.SaberIcePos).Magnitude
+						local dist = (p.Position - src).Magnitude
 						if dist < bestD then bestD = dist best = d end
 					end
 				end
 			end
-		end
-		if best then
-			interact(best, 5) -- ยืนรอให้หยดน้ำตก
-		else
-			visit(Config.SaberIcePos, 3)
+			if best then interact(best, 3) end
 		end
 		SQ.tries += 1
 		if inventoryHas("water") or SQ.tries >= 3 then SQ.step = 6 SQ.tries = 0 end
 
 	elseif step == 6 then
 		setStatus("Saber เควส 6/6: คุยลุง/คนรวย")
-		State.HoldPosition = nil
-		if Remotes then
-			local a: any = Remotes:FindFirstChild("ShankPuzzleRequest")
-			local b: any = Remotes:FindFirstChild("RichManRequest")
-			if a then pcall(function() a:InvokeServer() end) end
-			if b then pcall(function() b:InvokeServer("Talk") end) end
+		local function callRemotes()
+			if Remotes then
+				local a: any = Remotes:FindFirstChild("ShankPuzzleRequest")
+				local b: any = Remotes:FindFirstChild("RichManRequest")
+				if a then pcall(function() a:InvokeServer() end) end
+				if b then pcall(function() b:InvokeServer("Talk") end) end
+			end
 		end
-		task.wait(1)
+		-- NPC บนเกาะน้ำแข็ง (พิกัดจากดัมพ์) ไปยืนใกล้ๆ แล้วเรียกรีโมท เผื่อเซิร์ฟเวอร์เช็คระยะ
+		local npcs = workspace:FindFirstChild("NPCs")
+		for _, n in ipairs({ "Wenlock", "Sick Man", "Sword Dealer of the East" }) do
+			if LocalPlayer:GetAttribute("ShanksPuzzleComplete") == true then break end
+			local npc = npcs and npcs:FindFirstChild(n)
+			local pos = Config.SaberNpcPos[n]
+			if npc and npc:IsA("Model") then pos = npc:GetPivot().Position end
+			if pos then
+				visit(pos + Vector3.new(0, 0, 4), 0.5)
+				callRemotes()
+				task.wait(0.4)
+			end
+		end
+		callRemotes()
+		State.HoldPosition = nil
+		task.wait(0.8)
 		SQ.step = 7
 
 	else
@@ -1542,6 +1587,11 @@ local function priorityLoop()
 					end
 				end
 
+				if State.AutoSaber and LocalPlayer:GetAttribute("KilledSaberExpert") == true then
+					State.AutoSaber = false
+					setStatus("Auto Saber: ได้ Saber แล้ว (ปิดโหมดนี้ให้)")
+				end
+
 				if State.AutoSaber then
 					if not saberStep() then
 						setEnemyRef(nil)
@@ -1986,7 +2036,9 @@ end
 --------------------------------------------------------------------
 -- พื้นหลัง
 --------------------------------------------------------------------
-local BG_B64 = ""
+local BG_B64 = "" -- รูปเริ่มต้นถูกเอาออกแล้ว (ใส่รูปที่ USER_BG_URL / USER_BG_B64 ด้านบนสุด)
+
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local B64Lookup: { [number]: number } = {}
 for i = 1, 64 do B64Lookup[string.byte(B64, i)] = i - 1 end
 
@@ -2087,7 +2139,7 @@ local function addRainbowStroke(parent: Instance, thickness: number)
 	table.insert(rainbowGradients, g)
 end
 
-local WIN_W, WIN_H = 350, 480
+local WIN_W, WIN_H = 430, 430
 
 local frame = make("Frame", {
 	Name = "Main",
@@ -2099,8 +2151,8 @@ local frame = make("Frame", {
 	ClipsDescendants = true,
 	Visible = true,
 }, gui)
-make("UICorner", { CornerRadius = UDim.new(0, 14) }, frame)
-make("UIGradient", {
+make("UICorner", { CornerRadius = UDim.new(0, 30) }, frame)
+local frameGrad = make("UIGradient", {
 	Rotation = 45,
 	Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Color3.fromRGB(125, 45, 255)),
@@ -2646,6 +2698,29 @@ local miniName = make("TextLabel", {
 }, miniBtn)
 make("UIStroke", { Thickness = 1.2, Color = Color3.fromRGB(60, 0, 80) }, miniName)
 
+-- หน้าตา: ไม่มีรูป = พื้นหลังดำ/เทา โปร่งใสนิดๆ  /  มีรูป = ไล่สีม่วง-ชมพู-ส้ม + รูป
+local miniGrad = miniBtn:FindFirstChildOfClass("UIGradient")
+local function setSkin(withImage: boolean)
+	if withImage then
+		frame.BackgroundColor3 = Color3.new(1, 1, 1)
+		frame.BackgroundTransparency = 0
+		frameGrad.Enabled = true
+		dim.Visible = true
+		miniBtn.BackgroundColor3 = Color3.fromRGB(255, 70, 150)
+		miniBtn.BackgroundTransparency = 0
+		if miniGrad then miniGrad.Enabled = true end
+	else
+		frame.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+		frame.BackgroundTransparency = UI_FALLBACK_TRANSPARENCY
+		frameGrad.Enabled = false
+		dim.Visible = false
+		miniBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+		miniBtn.BackgroundTransparency = UI_FALLBACK_TRANSPARENCY
+		if miniGrad then miniGrad.Enabled = false end
+	end
+end
+setSkin(false)
+
 miniBtn.MouseButton1Click:Connect(function() frame.Visible = not frame.Visible end)
 closeBtn.MouseButton1Click:Connect(function() frame.Visible = false end)
 
@@ -2679,6 +2754,7 @@ task.spawn(function()
 	if id and alive then
 		girl.Image = id
 		girl.ImageTransparency = 0.02
+		setSkin(true)
 		miniBtn.Image = id
 		miniBtn.ImageTransparency = 0
 	end
