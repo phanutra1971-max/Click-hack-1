@@ -48,8 +48,8 @@ local Config = {
 	ExpBuyInterval = 0.3,
 
 	AttackHeight = 8,
-	MinAttackHeight = -10,
-	MaxAttackHeight = 20,
+	MinAttackHeight = -30,
+	MaxAttackHeight = 40,
 	QuestRefresh = 1,
 	FruitScanDelay = 0.08,
 	SwapTool = false,       -- เลิกใช้ (ตอนนี้ถือของที่เลือกไว้ค้างไว้)
