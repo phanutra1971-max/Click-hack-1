@@ -2,7 +2,11 @@ if game.PlaceId ~= 75616037906915 then
 	game:GetService("Players").LocalPlayer:Kick("ไม่ใช่แมพนี้นะ งื้อๆ")
 	return
 end
-
+wait(1)
+local Event = game:GetService("ReplicatedStorage").Remotes.TeamChosen
+Event:FireServer(
+    "Pirates"
+)
 -- =====================================================================
 -- ตัวแปรที่แก้ง่าย (แก้ตรงนี้ที่เดียว)
 -- =====================================================================
