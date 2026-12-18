@@ -43,7 +43,8 @@ local Config = {
 	TrialDays = 3,
 	PingInterval = 30,
 	AdminNames = { "Epic_6gKUm", "aoyuiop_yui" },
-	KickMessage = "หมดเวลาทดลองใช้ 3 วันแล้ว — อ้อนแอดมินสิ ;-;",
+	KickMessage = "หมดเวลาทดลองใช้ 3 วันแล้ว — อ้อนแอดมินสิ ;-;
+	IG:KMILY._1234DarkSide",
 	BusoDelayAfterSpawn = 2,
 	ExpBuyInterval = 0.3,
 
