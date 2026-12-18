@@ -49,26 +49,26 @@ local QuestRemote: any = Remotes and Remotes:FindFirstChild("QuestRequest")
 -- Config / ตั้งค่าชื่อ UI + รูปพื้นหลัง (แก้ตรงนี้ได้เลย ผู้เล่นแก้ไม่ได้)
 --------------------------------------------------------------------
 local Config = {
-	HubName = "kaimook .exe",
+	HubName = "น้องคิม.exe",
 	BackgroundSource = "",
 	LicenseUrl = "https://kaimook-license.xanda7621.workers.dev/",
 	TrialDays = 3,
 	PingInterval = 30,
 	AdminNames = { "Epic_6gKUm", "aoyuiop_yui" },
 	KickMessage = "หมดเวลาทดลองใช้ 3 วันแล้ว — อ้อนแอดมินสิ ;-;",
-	BusoDelayAfterSpawn = 2,
+	BusoDelayAfterSpawn = 1,
 	ExpBuyInterval = 0.3,
 
 	AttackHeight = 8,
-	MinAttackHeight = -10,
-	MaxAttackHeight = 20,
+	MinAttackHeight = -30,
+	MaxAttackHeight = 50,
 	BehindDist = 4,          -- ลอยอยู่ข้างหลังมอนกี่ studs (ติดลบ = ข้างหน้า)
-	MinBehind = -20,
-	MaxBehind = 20,
+	MinBehind = -30,
+	MaxBehind = 50,
 	FaceFlat = true,         -- หันหน้าเข้าหามอนแนวนอนเสมอ (ตัวไม่เอียง)
-	SkillSpamInterval = 0.05,
-	SkillHold = 0.12,            -- ออโต้สกิล: กดปุ่มค้างกี่วินาที (ปุ่มจริงผ่าน VirtualInputManager)
-	AutoSkillInterval = 0.25,    -- ออโต้สกิล: เว้นกี่วินาทีต่อสกิล
+	SkillSpamInterval = 0,
+	SkillHold = 0,            -- ออโต้สกิล: กดปุ่มค้างกี่วินาที (ปุ่มจริงผ่าน VirtualInputManager)
+	AutoSkillInterval = 0,    -- ออโต้สกิล: เว้นกี่วินาทีต่อสกิล
 	SaberBackOff = 3,            -- รองหยดน้ำ: ถอยตัวห่างจุดหยดกี่ studs (ให้แก้วที่ถืออยู่ใต้หยดพอดี)
 	TpHeight = 300,              -- วาปเกาะ: ลอยสูงจากเกาะกี่ studs แล้วตกลงมา
 	ChestCycleWait = 25,         -- Auto Chest: รอกี่วินาทีก่อนวนเก็บรอบใหม่
