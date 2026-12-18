@@ -46,16 +46,16 @@ local Config = {
 	KickMessage = "หมดเวลาทดลองใช้ 3 วันแล้ว — อ้อนแอดมินสิ ;-;
 	IG:KMILY._1234DarkSide",
 	BusoDelayAfterSpawn = 2,
-	ExpBuyInterval = 0.3,
+	ExpBuyInterval = 1.5,
 
 	AttackHeight = 8,
-	MinAttackHeight = -10,
-	MaxAttackHeight = 20,
+	MinAttackHeight = -30,
+	MaxAttackHeight = 50,
 	BehindDist = 4,          -- ลอยอยู่ข้างหลังมอนกี่ studs (ติดลบ = ข้างหน้า)
-	MinBehind = -20,
-	MaxBehind = 20,
+	MinBehind = -50,
+	MaxBehind = 50,
 	FaceFlat = true,         -- หันหน้าเข้าหามอนแนวนอนเสมอ (ตัวไม่เอียง)
-	SkillSpamInterval = 0.05,
+	SkillSpamInterval = 0,
 	SkillDuration = 0,           -- เวลาสกิลที่ส่งให้เซิร์ฟเวอร์ (0 = สั้นสุด) เกมส่งปกติ 0.25 / 1 / 2
 	SkillKeepGameDuration = false, -- true = ใช้เวลาเดิมของเกม (ถ้า 0 ไม่ผ่าน ลองเปิดตัวนี้)
 	QuestRefresh = 1,
@@ -88,7 +88,7 @@ local Config = {
 	PvPSwitch = 10,          -- PvP: ตีคนเดิมกี่วินาทีแล้วเปลี่ยนเป้า
 	AimRange = 600,
 	RunSpeed = 60,
-	CandyFruitInterval = 0.3,
+	CandyFruitInterval = 1.5,
 	BFRandomInterval = 10,
 	AttackDelay = 0,
 	SaberBossName = "Saber Expert",
@@ -96,7 +96,7 @@ local Config = {
 	AutoDiscover = false,
 	MissingTimeout = 90,      -- รอมอนหลักเกิดนานสุดกี่วินาที ก่อนยอมลดไปตัวที่ต่ำกว่า (กันค้างถ้าพิกัดผิด)
 	ProbeInterval = 5,
-	SecondaryRadius = 350,
+	SecondaryRadius = 550,
 	BlacklistTime = 60,
 	AllowSecondary = false,   -- ระหว่างรอมอนหลักเกิด: true = ตีมอนใกล้ๆ (เลเวลต่ำกว่า) ไปก่อน / false = ยืนรอมอนหลัก ไม่สลับไปมอนเลเวลอื่น
 	SecondaryMaxLevelDrop = 50, -- ใช้เมื่อเปิด AllowSecondary: มอนที่ตีแทนต้องไม่ต่ำกว่ามอนหลักเกินกี่เลเวล
