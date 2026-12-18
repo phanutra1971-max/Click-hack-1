@@ -3,13 +3,17 @@ if game.PlaceId ~= 75616037906915 then
 	return
 end
 
+local Event = game:GetService("ReplicatedStorage").Remotes.TeamChosen
+Event:FireServer(
+    "Pirates"
+)
 -- =====================================================================
 -- ตัวแปรที่แก้ง่าย (แก้ตรงนี้ที่เดียว)
 -- =====================================================================
 local USER_BG_URL = "https://i.ibb.co/kstfvFPQ/4097491b-a3e0-438d-a785-65b5dfee2645.jpg"   -- ลิงก์รูปพื้นหลังแบบตรงๆ (.png/.jpg) ถ้าใส่ จะใช้ก่อน
 local USER_BG_B64 = ""   -- หรือวาง base64 ของรูปตรงนี้ (จะมี data:image/...;base64, นำหน้าหรือขึ้นบรรทัดใหม่ก็ได้)
 -- ถ้าเว้นว่างทั้งสองอย่าง จะใช้รูปเริ่มต้นที่ฝังไว้
-local UI_FALLBACK_TRANSPARENCY = 0.25 -- ตอนไม่มีรูป: พื้นหลังดำ/เทา โปร่งใส 0-1 (0.25 = เห็นพื้นหลังเกมนิดๆ)
+local UI_FALLBACK_TRANSPARENCY = 0.65 -- ตอนไม่มีรูป: พื้นหลังดำ/เทา โปร่งใส 0-1 (0.25 = เห็นพื้นหลังเกมนิดๆ)
 local LOW_LAG_ON_RUN = true -- ลดแลคแบบเบาๆ ตอนรัน (ปิดเงา/เอฟเฟกต์หน้าจอ) ตั้ง false ถ้าไม่ต้องการ
 -- =====================================================================
 
@@ -43,8 +47,7 @@ local Config = {
 	TrialDays = 0.3,
 	PingInterval = 30,
 	AdminNames = { "Epic_6gKUm", "aoyuiop_yui" },
-	KickMessage = "หมดเวลาทดลองใช้ 3 วันแล้ว — อ้อนแอดมินสิ ;-;
-	IG:KMILY._1234DarkSide",
+	KickMessage = "หมดเวลาทดลองใช้ 3 วันแล้ว — อ้อนแอดมินสิ ;-; IG:KMILY._1234DarkSide",
 	BusoDelayAfterSpawn = 2,
 	ExpBuyInterval = 1.5,
 
