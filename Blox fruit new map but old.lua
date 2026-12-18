@@ -6,7 +6,7 @@ end
 -- =====================================================================
 -- ตัวแปรที่แก้ง่าย (แก้ตรงนี้ที่เดียว)
 -- =====================================================================
-local USER_BG_URL = "https://i.postimg.cc/y8kgVqDg/39e85e934507d9b4300a054b2414dd93.jpg"   -- ลิงก์รูปพื้นหลังแบบตรงๆ (.png/.jpg) ถ้าใส่ จะใช้ก่อน
+local USER_BG_URL = "https://i.ibb.co/kstfvFPQ/4097491b-a3e0-438d-a785-65b5dfee2645.jpg"   -- ลิงก์รูปพื้นหลังแบบตรงๆ (.png/.jpg) ถ้าใส่ จะใช้ก่อน
 local USER_BG_B64 = ""   -- หรือวาง base64 ของรูปตรงนี้ (จะมี data:image/...;base64, นำหน้าหรือขึ้นบรรทัดใหม่ก็ได้)
 -- ถ้าเว้นว่างทั้งสองอย่าง จะใช้รูปเริ่มต้นที่ฝังไว้
 local UI_FALLBACK_TRANSPARENCY = 0.25 -- ตอนไม่มีรูป: พื้นหลังดำ/เทา โปร่งใส 0-1 (0.25 = เห็นพื้นหลังเกมนิดๆ)
@@ -50,6 +50,13 @@ local Config = {
 	AttackHeight = 8,
 	MinAttackHeight = -10,
 	MaxAttackHeight = 20,
+	BehindDist = 4,          -- ลอยอยู่ข้างหลังมอนกี่ studs (ติดลบ = ข้างหน้า)
+	MinBehind = -20,
+	MaxBehind = 20,
+	FaceFlat = true,         -- หันหน้าเข้าหามอนแนวนอนเสมอ (ตัวไม่เอียง)
+	SkillSpamInterval = 0.05,
+	SkillDuration = 0,           -- เวลาสกิลที่ส่งให้เซิร์ฟเวอร์ (0 = สั้นสุด) เกมส่งปกติ 0.25 / 1 / 2
+	SkillKeepGameDuration = false, -- true = ใช้เวลาเดิมของเกม (ถ้า 0 ไม่ผ่าน ลองเปิดตัวนี้)
 	QuestRefresh = 1,
 	FruitScanDelay = 0.08,
 	SwapTool = false,       -- เลิกใช้ (ตอนนี้ถือของที่เลือกไว้ค้างไว้)
@@ -72,9 +79,9 @@ local Config = {
 	SaberRiddle1Pos = Vector3.new(-1604.9, 11.2, 161.5),
 	SaberDoorPos = Vector3.new(-1406.0, 31.9, 2.3),
 	SaberNpcPos = { ["Wenlock"] = Vector3.new(1416.3, 86.9, -1286.7), ["Sick Man"] = Vector3.new(1461.7, 85.3, -1390.5), ["Sword Dealer of the East"] = Vector3.new(1432.5, 86.0, -1388.4) },
-	SaberBurnPos = Vector3.new(1114.5, 5.5, 4353.3),
+	SaberBurnPos = Vector3.new(1113.0, 5.5, 4351.3),
 	SaberRiddle2Pos = Vector3.new(1101.7, 4.6, 4365.3),
-	SaberIcePos = Vector3.new(1394.9, 54.4, -1321.9), -- ตำแหน่ง ParticleDrop (หยดน้ำ) จากดัมพ์ ศูนย์กลางเกาะน้ำแข็ง (915,-8,-1370) เป็นทะเล ห้ามใช้
+	SaberIcePos = Vector3.new(1394.9, 43.5, -1321.9), -- ตำแหน่ง ParticleDrop (หยดน้ำ) จากดัมพ์ ศูนย์กลางเกาะน้ำแข็ง (915,-8,-1370) เป็นทะเล ห้ามใช้
 	CandyMaxOver = 150,      -- Auto Candy: ข้ามมอนที่เลเวลสูงกว่าเราเกินนี้
 	CandyAllowBosses = true, -- Auto Candy: ตีบอสด้วย
 	PvPSwitch = 10,          -- PvP: ตีคนเดิมกี่วินาทีแล้วเปลี่ยนเป้า
@@ -86,10 +93,12 @@ local Config = {
 	SaberBossName = "Saber Expert",
 	SaberBossSpawn = Vector3.new(-1484, 23, -86),
 	AutoDiscover = false,
-	MissingTimeout = 10,
+	MissingTimeout = 90,      -- รอมอนหลักเกิดนานสุดกี่วินาที ก่อนยอมลดไปตัวที่ต่ำกว่า (กันค้างถ้าพิกัดผิด)
 	ProbeInterval = 5,
 	SecondaryRadius = 350,
-	BlacklistTime = 30,
+	BlacklistTime = 60,
+	AllowSecondary = false,   -- ระหว่างรอมอนหลักเกิด: true = ตีมอนใกล้ๆ (เลเวลต่ำกว่า) ไปก่อน / false = ยืนรอมอนหลัก ไม่สลับไปมอนเลเวลอื่น
+	SecondaryMaxLevelDrop = 50, -- ใช้เมื่อเปิด AllowSecondary: มอนที่ตีแทนต้องไม่ต่ำกว่ามอนหลักเกินกี่เลเวล
 	DefaultSlot = 1,
 	AntiFall = true,
 
@@ -270,6 +279,9 @@ local State = {
 	ESP = false,
 	AimLock = false,
 	SpeedRun = false,
+	BringFruit = false,
+	NoCooldown = false,
+	AutoSkill = false,
 	AutoBFRandom = false,
 	AutoStat = false,
 	StatChoice = "Melee",
@@ -433,6 +445,7 @@ end
 local SortedMobs = allMobsSorted()
 local Blacklist: { [string]: number } = {}
 local missingSince: { [string]: number } = {}
+local waitPing: { [string]: number } = {}
 
 local function scanWorld()
 	local found: { [string]: { pos: Vector3, lv: number, boss: boolean } } = {}
@@ -643,12 +656,24 @@ local function collectFruit(fruit: Tool)
 	local handle = fruit:FindFirstChild("Handle")
 	if hrp and handle and handle:IsA("BasePart") then
 		setStatus("เก็บผลไม้: " .. tostring(fruit:GetAttribute("FruitName") or fruit.Name))
-		hrp.CFrame = handle.CFrame + Vector3.new(0, 2, 0)
+		local bring = State.BringFruit
+		if not bring then hrp.CFrame = handle.CFrame + Vector3.new(0, 2, 0) end
 		local startedAt = os.clock()
 		while alive and State.Enabled and fruit.Parent and os.clock() - startedAt < 3 do
 			local picked = fruit:FindFirstAncestorOfClass("Backpack") ~= nil or fruit:FindFirstAncestorOfClass("Humanoid") ~= nil
 				or (fruit.Parent == LocalPlayer.Character)
 			if picked then break end
+			if bring and os.clock() - startedAt > 1.5 then
+				bring = false -- ดึงไม่เข้า (ผลไม้ไม่ใช่ของเรา) -> วาปไปเก็บแทน
+				hrp.CFrame = handle.CFrame + Vector3.new(0, 2, 0)
+			end
+			if bring and handle.Parent then
+				pcall(function()
+					handle.CanCollide = false
+					handle.AssemblyLinearVelocity = Vector3.zero
+					handle.CFrame = hrp.CFrame
+				end)
+			end
 			pcall(function()
 				local fti = (firetouchinterest :: any)
 				if fti and handle.Parent then fti(hrp, handle, 0); fti(hrp, handle, 1) end
@@ -786,8 +811,8 @@ local function setEnemyRef(m: Model?)
 	rawset(_G, "__PR_CUR_ENEMY", m)
 end
 
-local function findSecondary(center: Vector3, lv: number, primaryName: string): Model?
-	if not Enemies then return nil end
+local function findSecondary(center: Vector3, lv: number, primaryName: string, primaryLv: number): Model?
+	if not Enemies or not Config.AllowSecondary then return nil end
 	local best: Model? = nil
 	local bestD = Config.SecondaryRadius
 	for _, e in ipairs(Enemies:GetChildren()) do
@@ -797,7 +822,7 @@ local function findSecondary(center: Vector3, lv: number, primaryName: string): 
 			local elv = typeof(lbl) == "string" and tonumber(string.match(lbl, "%[Lv%.%s*(%d+)%]")) or nil
 			local eh = e:FindFirstChildOfClass("Humanoid")
 			local er = e:FindFirstChild("HumanoidRootPart")
-			if sn ~= Config.SaberBossName and sn ~= primaryName and elv and elv <= lv and eh and eh.Health > 0 and er and er:IsA("BasePart") then
+			if sn ~= Config.SaberBossName and sn ~= primaryName and elv and elv <= lv and elv >= primaryLv - Config.SecondaryMaxLevelDrop and eh and eh.Health > 0 and er and er:IsA("BasePart") then
 				local d = (er.Position - center).Magnitude
 				if d < bestD then bestD = d; best = e end
 			end
@@ -1306,6 +1331,22 @@ local function espRemove(p: Player)
 	end
 end
 
+local function plrLevel(p: Player): number?
+	local a = p:GetAttribute("Level")
+	if typeof(a) == "number" then return a end
+	local o = p:FindFirstChild("Level")
+	if o and o:IsA("ValueBase") then return (o :: any).Value end
+	local d = p:FindFirstChild("Data")
+	o = d and d:FindFirstChild("Level")
+	if o and o:IsA("ValueBase") then return (o :: any).Value end
+	local ls = p:FindFirstChild("leaderstats")
+	o = ls and ls:FindFirstChild("Level")
+	if o and o:IsA("ValueBase") then return (o :: any).Value end
+	local ca = p.Character and p.Character:GetAttribute("Level")
+	if typeof(ca) == "number" then return ca end
+	return nil
+end
+
 local function espUpdate()
 	local _, myHrp = getChar()
 	for _, p in ipairs(Players:GetPlayers()) do
@@ -1326,7 +1367,7 @@ local function espUpdate()
 					local bb = Instance.new("BillboardGui")
 					bb.Adornee = hrp
 					bb.AlwaysOnTop = true
-					bb.Size = UDim2.fromOffset(170, 34)
+					bb.Size = UDim2.fromOffset(210, 34)
 					bb.StudsOffset = Vector3.new(0, 3.5, 0)
 					bb.Parent = espGui
 					local lbl = Instance.new("TextLabel")
@@ -1345,7 +1386,8 @@ local function espUpdate()
 				o.HL.FillColor = col
 				o.HL.OutlineColor = col
 				local dist = myHrp and math.floor((hrp.Position - myHrp.Position).Magnitude) or 0
-				o.Lbl.Text = ("%s [%dm]\nHP %d%s"):format(p.DisplayName, dist, math.floor(hum.Health), on and " PVP" or "")
+				local lv = plrLevel(p)
+				o.Lbl.Text = ("%s%s [%dm]\nHP %d%s"):format(lv and ("[Lv." .. tostring(lv) .. "] ") or "", p.DisplayName, dist, math.floor(hum.Health), on and " PVP" or "")
 				o.Lbl.TextColor3 = col
 			else
 				espRemove(p)
@@ -1367,22 +1409,18 @@ table.insert(connections, Players.PlayerRemoving:Connect(function(p) espRemove(p
 -- ล็อคเป้า (กล้อง + เมาส์สำหรับสกิล)
 local aimPartCache: BasePart? = nil
 local function aimPick(): BasePart?
-	local cam = workspace.CurrentCamera
 	local _, myHrp = getChar()
-	if not cam or not myHrp then return nil end
+	if not myHrp then return nil end
 	local best: BasePart? = nil
-	local bestScore = math.huge
-	local center = cam.ViewportSize / 2
+	local bestD = math.huge
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LocalPlayer and validPlayerTarget(p) then
-			local ch = p.Character :: Model
-			local part = (ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")) :: BasePart?
-			if part and (part.Position - myHrp.Position).Magnitude <= Config.AimRange then
-				local sp, onScreen = cam:WorldToViewportPoint(part.Position)
-				if onScreen then
-					local score = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-					if score < bestScore then bestScore = score best = part end
-				end
+		if p ~= LocalPlayer then
+			local ch = p.Character
+			local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+			local part = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Head")) :: BasePart?
+			if hum and hum.Health > 0 and part then
+				local d = (part.Position - myHrp.Position).Magnitude
+				if d <= Config.AimRange and d < bestD then bestD = d best = part end -- ล็อกคนที่ใกล้ที่สุดในระยะ
 			end
 		end
 	end
@@ -1416,19 +1454,153 @@ pcall(function()
 	end
 end)
 
--- วิ่งไว
+-- วิ่งไว: ตั้ง WalkSpeed ทุกเฟรม + ถ้าเกมรีเซ็ตกลับ (WalkSpeed ไม่ค้าง) จะดันตำแหน่งเสริมให้ตามทิศที่เดิน
 local speedWasOn = false
-table.insert(connections, RunService.Heartbeat:Connect(function()
-	local _, _, hum = getChar()
-	if not hum then return end
+table.insert(connections, RunService.Heartbeat:Connect(function(dt)
+	local _, hrp, hum = getChar()
+	if not hum or not hrp then return end
 	if State.SpeedRun then
 		speedWasOn = true
-		if hum.WalkSpeed ~= Config.RunSpeed then hum.WalkSpeed = Config.RunSpeed end
+		local cur = hum.WalkSpeed
+		local reverted = cur < Config.RunSpeed - 0.5
+		if reverted then
+			hum.WalkSpeed = Config.RunSpeed
+			local md = hum.MoveDirection
+			if md.Magnitude > 0.1 then
+				local extra = math.max(0, Config.RunSpeed - cur)
+				hrp.CFrame = hrp.CFrame + md.Unit * extra * dt
+			end
+		end
 	elseif speedWasOn then
 		speedWasOn = false
 		hum.WalkSpeed = 16
 	end
 end))
+
+--------------------------------------------------------------------
+-- Skill No Cooldown (ทดลอง / เดาจาก remote ที่เห็นใน Cobalt)
+-- หลักการ: ดักจับ FireServer ของ SkillState / Remote ตอนที่คุณกดสกิลเองตามปกติ (HoldStart -> ActionStart -> update ...)
+-- แล้วยิงชุดเดิมซ้ำถี่ๆ ขณะกดปุ่มค้าง + ล้าง SkillBusy/UsingSkill ฝั่งเรา
+-- ถ้าเซิร์ฟเวอร์เช็คคูลดาวน์เอง อาจไม่ได้ผล: ปุ่ม "เซฟบันทึกสกิล" จะเขียนไฟล์ให้ส่งมาดู
+--------------------------------------------------------------------
+-- จากล็อกจริงของเกม: SkillState(HoldStart,key,0) -> [Remote(key,true,dir,pos)] -> SkillState(ActionStart,key,เวลาสกิล)
+--   -> [Remote(key,false,dir,pos)] -> SkillState(HoldEnd,key,0) -> SkillState(ActionEnd,key,0)
+-- Remote(key, ...) มีเฉพาะสกิลที่ "เล็ง" (key อยู่ arg แรก) / SkillState key อยู่ arg ที่สอง
+local skillState: Instance? = nil
+local skillRemote: Instance? = nil
+local skillAim: { [string]: boolean } = {}   -- สกิลไหนมี Remote เล็ง
+local skillDur: { [string]: number } = {}    -- เวลาสกิลที่เกมส่งมา (ActionStart arg3)
+local skillLog: { string } = {}
+local skillHeld: { [string]: boolean } = {}
+local SKILL_NAMES = { Z = true, X = true, C = true, V = true, F = true }
+
+local function fmtArg(v: any): string
+	local t = typeof(v)
+	if t == "Vector3" then return ("V3(%.2f,%.2f,%.2f)"):format(v.X, v.Y, v.Z) end
+	if t == "CFrame" then return "CFrame" end
+	return tostring(v)
+end
+
+pcall(function()
+	if hookmetamethod and newcclosure and getnamecallmethod and checkcaller then
+		local old: any
+		old = hookmetamethod(game, "__namecall", newcclosure(function(self: any, ...)
+			local m = getnamecallmethod()
+			if alive and m == "FireServer" and not checkcaller() and typeof(self) == "Instance" then
+				local nm = (self :: Instance).Name
+				if nm == "SkillState" or nm == "Remote" then
+					local packed = table.pack(...)
+					pcall(function()
+						if nm == "SkillState" then
+							skillState = self
+							local k = tostring(packed[2])
+							if packed[1] == "ActionStart" and typeof(packed[3]) == "number" then skillDur[k] = packed[3] end
+						else
+							skillRemote = self
+							local k = tostring(packed[1])
+							if SKILL_NAMES[k] then skillAim[k] = true end
+						end
+						if #skillLog < 300 then
+							local parts = {}
+							for i = 1, packed.n do table.insert(parts, fmtArg(packed[i])) end
+							table.insert(skillLog, nm .. "(" .. table.concat(parts, ", ") .. ")")
+						end
+					end)
+				end
+			end
+			return old(self, ...)
+		end))
+	end
+end)
+
+local SKILL_KEYS = { [Enum.KeyCode.Z] = "Z", [Enum.KeyCode.X] = "X", [Enum.KeyCode.C] = "C", [Enum.KeyCode.V] = "V", [Enum.KeyCode.F] = "F" }
+table.insert(connections, UserInputService.InputBegan:Connect(function(input, gp)
+	local k = SKILL_KEYS[input.KeyCode]
+	if k and not gp then skillHeld[k] = true end
+end))
+table.insert(connections, UserInputService.InputEnded:Connect(function(input)
+	local k = SKILL_KEYS[input.KeyCode]
+	if k then skillHeld[k] = false end
+end))
+
+-- ยิงชุดสกิลเอง: ทิศ/ตำแหน่งชี้ไปที่ aimAt (ถ้าไม่ระบุใช้เมาส์) / เวลาสกิล = 0 (Config.SkillDuration) หรือใช้ค่าเดิมของเกม
+local function castSkill(key: string, aimAt: Vector3?)
+	local st: any = skillState
+	if not st then return end
+	local _, hrp = getChar()
+	local rm: any = skillRemote
+	pcall(function()
+		local origin = hrp and hrp.Position or Vector3.zero
+		local target = aimAt or LocalPlayer:GetMouse().Hit.Position
+		local dir = (target - origin)
+		dir = dir.Magnitude > 0.01 and dir.Unit or Vector3.new(0, 0, -1)
+		local dur = Config.SkillKeepGameDuration and (skillDur[key] or 0.25) or Config.SkillDuration
+		st:FireServer("HoldStart", key, 0)
+		if rm and skillAim[key] then rm:FireServer(key, true, dir, origin) end
+		st:FireServer("ActionStart", key, dur)
+		if rm and skillAim[key] then rm:FireServer(key, false, dir, origin) end
+		st:FireServer("HoldEnd", key, 0)
+		st:FireServer("ActionEnd", key, 0)
+	end)
+end
+
+task.spawn(function()
+	local autoIdx = 0
+	local autoOrder = { "Z", "X", "C", "V" }
+	while alive do
+		if State.NoCooldown then
+			local ch = LocalPlayer.Character
+			if ch then
+				for _, t in ipairs(ch:GetChildren()) do
+					if t:IsA("Tool") then
+						if t:GetAttribute("SkillBusy") == true then t:SetAttribute("SkillBusy", false) end
+						if t:GetAttribute("UsingSkill") == true then t:SetAttribute("UsingSkill", false) end
+					end
+				end
+			end
+			for k, held in pairs(skillHeld) do
+				if held then castSkill(k) end
+			end
+			if State.AutoSkill and State.Enabled and currentEnemy and currentEnemy.Parent then
+				local er = currentEnemy:FindFirstChild("HumanoidRootPart") :: BasePart?
+				autoIdx = autoIdx % #autoOrder + 1
+				castSkill(autoOrder[autoIdx], er and er.Position or nil)
+			end
+		end
+		task.wait(Config.SkillSpamInterval)
+	end
+end)
+
+local function saveSkillLog(): string
+	local txt = table.concat(skillLog, "\n")
+	pcall(function()
+		if writefile then
+			if makefolder and (not isfolder or not isfolder(SAVE_DIR)) then makefolder(SAVE_DIR) end
+			writefile(SAVE_DIR .. "/skill_log.txt", txt)
+		end
+	end)
+	return ("บันทึก %d บรรทัด -> %s/skill_log.txt"):format(#skillLog, SAVE_DIR)
+end
 
 --------------------------------------------------------------------
 -- ลดแลค: ตอนรัน (เบา) / Boot Ultra FPS (ภาพกาก ขาวดำ) / ปิดเรนเดอร์
@@ -1671,13 +1843,21 @@ local function priorityLoop()
 						State.HoldPosition = spawnWaitPos
 					end
 
-					local sec = findSecondary(mob.Spawn, getLevel(), mob.Name)
+					local sec = findSecondary(mob.Spawn, getLevel(), mob.Name, mob.Level)
 					if sec then
 						setEnemyRef(sec)
 						setStatus(("รอมอนหลัก %s | ตีมอนใกล้ %s"):format(mob.Name, tostring(sec:GetAttribute("SpawnName"))))
 					else
 						setEnemyRef(nil)
-						setStatus(("รอ %s เกิด..."):format(mob.Name))
+						setStatus(("รอ %s เกิด... (ไม่สลับไปมอนอื่น)"):format(mob.Name))
+						-- ทุก 15 วินาที ขอให้เกมโหลดจุดเกิดใหม่ + กลับไปยืนที่จุดเกิด (เผื่อโดนลากไป/มอนยังไม่โหลด)
+						if os.clock() - (waitPing[mob.Name] or since) > 15 then
+							waitPing[mob.Name] = os.clock()
+							pcall(function() LocalPlayer:RequestStreamAroundAsync(mob.Spawn, 3) end)
+							local spawnWaitPos = mob.Spawn + Vector3.new(0, 20, 0)
+							hrp.CFrame = CFrame.new(spawnWaitPos)
+							State.HoldPosition = spawnWaitPos
+						end
 						if os.clock() - since > Config.MissingTimeout then
 							Blacklist[mob.Name] = os.clock() + Config.BlacklistTime
 							missingSince[mob.Name] = nil
@@ -1769,7 +1949,7 @@ local lastNoclip = 0
 
 local function moveStep()
 	if not State.Enabled then return end
-	local ch, hrp = getChar()
+	local ch, hrp, hum0 = getChar()
 	if not ch or not hrp then return end
 
 	if os.clock() - lastNoclip > 0.5 then
@@ -1785,7 +1965,15 @@ local function moveStep()
 		if p.CanCollide then p.CanCollide = false end
 	end
 
-	if not farmActive() or State.FruitBusy then return end
+	local farming = farmActive() and not State.FruitBusy
+	if hum0 then
+		if farming then
+			if hum0.AutoRotate then hum0.AutoRotate = false end -- ล็อกการหมุน ไม่ให้หันไปทางอื่น
+		elseif not hum0.AutoRotate then
+			hum0.AutoRotate = true
+		end
+	end
+	if not farming then return end
 	local enemy = currentEnemy
 	if not enemy or not enemy.Parent then
 		if Config.AntiFall and not State.HoldPosition then
@@ -1804,8 +1992,15 @@ local function moveStep()
 
 	State.HoldPosition = nil
 	anchorPart.Parent = nil
-	local pos = er.Position + Vector3.new(0, Config.AttackHeight, 0)
-	hrp.CFrame = CFrame.lookAt(pos, er.Position)
+	local fwd = er.CFrame.LookVector
+	local flatFwd = Vector3.new(fwd.X, 0, fwd.Z)
+	if flatFwd.Magnitude < 0.01 then flatFwd = Vector3.new(0, 0, 1) end
+	local pos = er.Position - flatFwd.Unit * Config.BehindDist + Vector3.new(0, Config.AttackHeight, 0)
+	local aimAt = er.Position
+	if Config.FaceFlat and Vector3.new(er.Position.X - pos.X, 0, er.Position.Z - pos.Z).Magnitude > 0.5 then
+		aimAt = Vector3.new(er.Position.X, pos.Y, er.Position.Z) -- หันหน้าตรงเข้าหามอน ไม่ก้มเงย
+	end
+	hrp.CFrame = CFrame.lookAt(pos, aimAt)
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 end
@@ -2034,6 +2229,83 @@ local function fmtDur(sec: number): string
 end
 
 --------------------------------------------------------------------
+-- ธีม UI (ปรับสี/สไตล์ได้ในหน้า ⚙ และบันทึกลงไฟล์อัตโนมัติ)
+--------------------------------------------------------------------
+local TweenService = game:GetService("TweenService")
+local THEME_FILE = SAVE_DIR .. "/theme_" .. tostring(LocalPlayer.UserId) .. ".json"
+
+local function toHex(c: Color3): string
+	return ("#%02X%02X%02X"):format(math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+
+local function fromHex(s: string): Color3?
+	local h = s:gsub("[%s#]", "")
+	if #h ~= 6 or h:find("%X") then return nil end
+	local r, g, b = tonumber(h:sub(1, 2), 16), tonumber(h:sub(3, 4), 16), tonumber(h:sub(5, 6), 16)
+	if not (r and g and b) then return nil end
+	return Color3.fromRGB(r, g, b)
+end
+
+local function lum(c: Color3): number
+	return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+end
+
+-- สไตล์สำเร็จรูป: kaimook = ของผู้ขาย / plain = UI เรียบๆ สำหรับคนที่ไม่ต้องการ UI น่ารัก
+local THEME_PRESETS: { [string]: any } = {
+	kaimook = { Mode = "kawaii", Frame = "#FFC9E3", Border = "#FF8FC7", Accent = "#FF5FA8", Rainbow = true, Anim = true, UseImage = true, Transp = 0.12, Corner = 26 },
+	plain = { Mode = "plain", Frame = "#1E1E22", Border = "#3C3C44", Accent = "#4DA3FF", Rainbow = false, Anim = false, UseImage = false, Transp = 0.08, Corner = 8 },
+	mint = { Mode = "kawaii", Frame = "#CFF5E4", Border = "#6FD6B0", Accent = "#2FB98A", Rainbow = false, Anim = true, UseImage = true, Transp = 0.12, Corner = 26 },
+	night = { Mode = "kawaii", Frame = "#2A2342", Border = "#9A7BFF", Accent = "#B28DFF", Rainbow = false, Anim = true, UseImage = true, Transp = 0.1, Corner = 26 },
+}
+
+local Theme: any = { ImageUrl = "" }
+
+local function applyPresetTable(p: any)
+	Theme.Mode = p.Mode
+	Theme.Frame = fromHex(p.Frame) :: Color3
+	Theme.Border = fromHex(p.Border) :: Color3
+	Theme.Accent = fromHex(p.Accent) :: Color3
+	Theme.Rainbow = p.Rainbow
+	Theme.Anim = p.Anim
+	Theme.UseImage = p.UseImage
+	Theme.Transp = p.Transp
+	Theme.Corner = p.Corner
+end
+applyPresetTable(THEME_PRESETS.kaimook)
+
+pcall(function()
+	if isfile and readfile and isfile(THEME_FILE) then
+		local d = HttpService:JSONDecode(readfile(THEME_FILE))
+		if typeof(d) == "table" then
+			for _, k in ipairs({ "Frame", "Border", "Accent" }) do
+				if typeof(d[k]) == "string" then Theme[k] = fromHex(d[k]) or Theme[k] end
+			end
+			for _, k in ipairs({ "Rainbow", "Anim", "UseImage" }) do
+				if typeof(d[k]) == "boolean" then Theme[k] = d[k] end
+			end
+			for _, k in ipairs({ "Transp", "Corner" }) do
+				if typeof(d[k]) == "number" then Theme[k] = d[k] end
+			end
+			if d.Mode == "plain" or d.Mode == "kawaii" then Theme.Mode = d.Mode end
+			if typeof(d.ImageUrl) == "string" then Theme.ImageUrl = d.ImageUrl end
+		end
+	end
+end)
+
+local function saveTheme()
+	pcall(function()
+		if not writefile then return end
+		if makefolder and (not isfolder or not isfolder(SAVE_DIR)) then makefolder(SAVE_DIR) end
+		writefile(THEME_FILE, HttpService:JSONEncode({
+			Mode = Theme.Mode, Frame = toHex(Theme.Frame), Border = toHex(Theme.Border), Accent = toHex(Theme.Accent),
+			Rainbow = Theme.Rainbow, Anim = Theme.Anim, UseImage = Theme.UseImage, Transp = Theme.Transp,
+			Corner = Theme.Corner, ImageUrl = Theme.ImageUrl,
+		}))
+	end)
+end
+
+
+--------------------------------------------------------------------
 -- พื้นหลัง
 --------------------------------------------------------------------
 local BG_B64 = "" -- รูปเริ่มต้นถูกเอาออกแล้ว (ใส่รูปที่ USER_BG_URL / USER_BG_B64 ด้านบนสุด)
@@ -2068,12 +2340,15 @@ local function imageExt(bytes: string): string?
 	return nil
 end
 
+local bgLoadCount = 0
 local function loadBackgroundAsset(): string?
 	local gca = (getcustomasset :: any) or (getsynasset :: any)
 	if not (writefile and gca) then return nil end
 
 	local bytes: string? = nil
-	local src = (USER_BG_URL ~= "" and USER_BG_URL or Config.BackgroundSource :: string):gsub("^%s+", ""):gsub("%s+$", "")
+	local baseUrl: string = (USER_BG_URL ~= "" and USER_BG_URL) or (Config.BackgroundSource :: string)
+	local pick: string = (Theme.ImageUrl ~= "" and Theme.ImageUrl) or baseUrl
+	local src = pick:gsub("^%s+", ""):gsub("%s+$", "")
 	if src:match("^https?://") then
 		local fn = httpFn()
 		if fn then
@@ -2092,7 +2367,8 @@ local function loadBackgroundAsset(): string?
 	end
 	if not bytes then return nil end
 
-	local path = BG_DIR .. "/hub_bg" .. (imageExt(bytes) :: string)
+	bgLoadCount += 1
+	local path = BG_DIR .. "/hub_bg" .. tostring(bgLoadCount) .. (imageExt(bytes) :: string)
 	local okw = pcall(function()
 		if makefolder then
 			if not isfolder or not isfolder(SAVE_DIR) then makefolder(SAVE_DIR) end
@@ -2107,7 +2383,7 @@ local function loadBackgroundAsset(): string?
 end
 
 --------------------------------------------------------------------
--- UI
+-- UI (สไตล์ mini mall น่ารัก + โหมดเรียบ / ปรับสีได้ในหน้า ⚙)
 --------------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "KaimookHub"
@@ -2116,11 +2392,18 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() gui.Parent = (gethui and gethui()) or CoreGui end)
 if not gui.Parent then gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
+local function buildUI()
 local function make(class: string, props: { [string]: any }, parent: Instance?): any
 	local o = Instance.new(class)
 	for k, v in pairs(props) do (o :: any)[k] = v end
 	if parent then o.Parent = parent end
 	return o
+end
+
+local function tween(o: Instance, t: number, props: { [string]: any }, style: Enum.EasingStyle?, dir: Enum.EasingDirection?): Tween
+	local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	tw:Play()
+	return tw
 end
 
 local RAINBOW = ColorSequence.new({
@@ -2133,34 +2416,67 @@ local RAINBOW = ColorSequence.new({
 	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 60, 60)),
 })
 local rainbowGradients: { UIGradient } = {}
-local function addRainbowStroke(parent: Instance, thickness: number)
-	local st = make("UIStroke", { Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.new(1, 1, 1) }, parent)
-	local g = make("UIGradient", { Color = RAINBOW }, st)
-	table.insert(rainbowGradients, g)
+
+-- ระบบธีม: ทุก widget ลงทะเบียนฟังก์ชันใส่สี แล้วเรียก applyTheme() ตอนเปลี่ยนสี
+local themeHooks: { () -> () } = {}
+local function onTheme(fn: () -> ())
+	table.insert(themeHooks, fn)
+	pcall(fn)
+end
+local function applyTheme()
+	for _, f in ipairs(themeHooks) do pcall(f) end
 end
 
-local WIN_W, WIN_H = 430, 430
+local function rowColor(): Color3
+	if lum(Theme.Frame) > 0.5 then return (Theme.Frame :: Color3):Lerp(Color3.new(1, 1, 1), 0.6) end
+	return (Theme.Frame :: Color3):Lerp(Color3.new(1, 1, 1), 0.1)
+end
+local function textColor(): Color3
+	return lum(rowColor()) > 0.55 and Color3.fromRGB(70, 40, 90) or Color3.fromRGB(245, 240, 255)
+end
+local function cornerR(): UDim
+	return UDim.new(0, math.min((Theme.Corner :: number) * 0.5, 16))
+end
+
+-- เอฟเฟกต์ "ดึ๋ง": กดแล้วยุบ ปล่อยแล้วเด้งกลับแบบยางยืด
+local function bounceify(btn: GuiButton)
+	local sc = make("UIScale", { Name = "KM_Scale" }, btn)
+	btn.MouseButton1Down:Connect(function()
+		if Theme.Anim then tween(sc, 0.08, { Scale = 0.93 }) end
+	end)
+	btn.MouseButton1Click:Connect(function()
+		if Theme.Anim then
+			sc.Scale = 0.86
+			tween(sc, 0.6, { Scale = 1 }, Enum.EasingStyle.Elastic)
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		if Theme.Anim and sc.Scale ~= 1 then tween(sc, 0.2, { Scale = 1 }) end
+	end)
+end
+
+local WIN_W, WIN_H = 460, 490
+local PAGE_POS = UDim2.fromOffset(10, 96)
 
 local frame = make("Frame", {
 	Name = "Main",
+	AnchorPoint = Vector2.new(0.5, 0.5),
 	Size = UDim2.fromOffset(WIN_W, WIN_H),
-	Position = UDim2.fromOffset(90, 70),
+	Position = UDim2.fromOffset(90 + WIN_W / 2, 70 + WIN_H / 2),
 	BackgroundColor3 = Color3.new(1, 1, 1),
 	BorderSizePixel = 0,
 	Active = true,
 	ClipsDescendants = true,
 	Visible = true,
 }, gui)
-make("UICorner", { CornerRadius = UDim.new(0, 30) }, frame)
-local frameGrad = make("UIGradient", {
-	Rotation = 45,
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(125, 45, 255)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 40, 140)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 160, 40)),
-	}),
-}, frame)
-addRainbowStroke(frame, 3)
+local frameCorner = make("UICorner", { CornerRadius = UDim.new(0, 26) }, frame)
+local frameGrad = make("UIGradient", { Rotation = 60 }, frame)
+local winScale = make("UIScale", { Scale = 1 }, frame)
+local frameStroke = make("UIStroke", { Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.new(1, 1, 1) }, frame)
+local strokeGrad = make("UIGradient", { Color = RAINBOW }, frameStroke)
+table.insert(rainbowGradients, strokeGrad)
+
+local bgImageId: string? = nil
 
 local girl = make("ImageLabel", {
 	Name = "Girl",
@@ -2171,6 +2487,7 @@ local girl = make("ImageLabel", {
 	ScaleType = Enum.ScaleType.Crop,
 	ImageTransparency = 1,
 	ZIndex = 1,
+	Visible = false,
 }, frame)
 
 local dim = make("Frame", {
@@ -2178,46 +2495,117 @@ local dim = make("Frame", {
 	BackgroundColor3 = Color3.fromRGB(10, 8, 20),
 	BorderSizePixel = 0,
 	ZIndex = 2,
+	Visible = false,
 }, frame)
 make("UIGradient", {
 	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.25),
-		NumberSequenceKeypoint.new(0.55, 0.5),
-		NumberSequenceKeypoint.new(1, 0.82),
+		NumberSequenceKeypoint.new(0, 0.55),
+		NumberSequenceKeypoint.new(0.55, 0.65),
+		NumberSequenceKeypoint.new(1, 0.85),
 	}),
 }, dim)
 
-local title = make("TextLabel", {
-	Position = UDim2.fromOffset(14, 8), Size = UDim2.new(1, -110, 0, 26),
-	BackgroundTransparency = 1, Text = Config.HubName, TextColor3 = Color3.new(1, 1, 1),
-	Font = Enum.Font.GothamBlack, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
-}, frame)
-make("UIStroke", { Thickness = 1.2, Color = Color3.fromRGB(80, 0, 90), Transparency = 0.2 }, title)
-make("TextLabel", {
-	Position = UDim2.fromOffset(14, 33), Size = UDim2.new(1, -110, 0, 16),
-	BackgroundTransparency = 1, Text = "ฟังก์ชันฟาร์ม • ปรับคอนฟิกต่าง ๆ", TextColor3 = Color3.fromRGB(235, 225, 255),
-	Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
-}, frame)
+onTheme(function()
+	local hasImg = Theme.UseImage and bgImageId ~= nil
+	girl.Visible = hasImg
+	dim.Visible = hasImg
+	frameCorner.CornerRadius = UDim.new(0, Theme.Corner)
+	frame.BackgroundTransparency = Theme.Transp
+	if Theme.Mode == "plain" then
+		frameGrad.Enabled = false
+		frame.BackgroundColor3 = Theme.Frame
+	else
+		frameGrad.Enabled = true
+		frame.BackgroundColor3 = Color3.new(1, 1, 1)
+		frameGrad.Color = ColorSequence.new(Theme.Frame, (Theme.Frame :: Color3):Lerp(Theme.Accent, 0.35))
+	end
+	frameStroke.Thickness = Theme.Mode == "plain" and 1.5 or 3
+	strokeGrad.Enabled = Theme.Rainbow
+	frameStroke.Color = Theme.Rainbow and Color3.new(1, 1, 1) or Theme.Border
+end)
 
-local closeBtn = make("TextButton", {
-	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(28, 28),
-	BackgroundColor3 = Color3.fromRGB(30, 20, 45), BackgroundTransparency = 0.25, Text = "×",
-	TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 18, ZIndex = 6, AutoButtonColor = true,
+-- รูปพื้นหลัง: เฟดเข้า + ซูมนิดๆ ตอนเปลี่ยน
+local function setBackgroundImage(id: string)
+	bgImageId = id
+	girl.Image = id
+	applyTheme()
+	if Theme.Anim then
+		girl.ImageTransparency = 1
+		girl.Size = UDim2.fromOffset(360, 388)
+		tween(girl, 0.9, { ImageTransparency = 0.02, Size = UDim2.fromOffset(300, 323) }, Enum.EasingStyle.Back)
+	else
+		girl.ImageTransparency = 0.02
+		girl.Size = UDim2.fromOffset(300, 323)
+	end
+end
+
+-- ส่วนหัว
+local dragZone = make("Frame", { Size = UDim2.new(1, -56, 0, 92), BackgroundTransparency = 1, ZIndex = 3 }, frame)
+
+local title = make("TextLabel", {
+	Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -120, 0, 26),
+	BackgroundTransparency = 1, Text = "🍡 " .. Config.HubName, Font = Enum.Font.GothamBlack, TextSize = 20,
+	TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
 }, frame)
-make("UICorner", { CornerRadius = UDim.new(0, 8) }, closeBtn)
+local titleStroke = make("UIStroke", { Thickness = 1.2, Transparency = 0.2 }, title)
+local subtitle = make("TextLabel", {
+	Position = UDim2.fromOffset(16, 33), Size = UDim2.new(1, -120, 0, 16),
+	BackgroundTransparency = 1, Text = "mini mall • ฟาร์มน่ารัก ✧", Font = Enum.Font.Gotham, TextSize = 11,
+	TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
+}, frame)
+onTheme(function()
+	local onImg = Theme.UseImage and bgImageId ~= nil
+	local c = onImg and Color3.new(1, 1, 1) or (lum(Theme.Frame) > 0.5 and Color3.fromRGB(80, 40, 100) or Color3.new(1, 1, 1))
+	title.TextColor3 = c
+	subtitle.TextColor3 = c
+	titleStroke.Color = onImg and Color3.fromRGB(60, 0, 80) or Theme.Frame
+	titleStroke.Enabled = Theme.Mode ~= "plain"
+	title.Text = (Theme.Mode == "plain" and "" or "🍡 ") .. Config.HubName
+	subtitle.Text = Theme.Mode == "plain" and "ฟาร์มออโต้" or "mini mall • ฟาร์มน่ารัก ✧"
+end)
+
+-- ประกายน่ารัก ๆ ลอยเบา ๆ ตรงหัว
+local sparkles: { TextLabel } = {}
+for i = 1, 3 do
+	local s = make("TextLabel", {
+		Position = UDim2.new(1, -150 - i * 22, 0, 12), Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1,
+		Text = i == 2 and "✿" or "✦", Font = Enum.Font.GothamBold, TextSize = 14, ZIndex = 5,
+	}, frame)
+	table.insert(sparkles, s)
+end
+onTheme(function()
+	for _, s in ipairs(sparkles) do
+		s.Visible = Theme.Mode ~= "plain"
+		s.TextColor3 = Theme.Accent
+	end
+end)
+
+-- ปุ่มฟันเฟือง (แทนกากบาท) -> เปิดหน้าตั้งค่า UI
+local gear = make("TextButton", {
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.fromOffset(34, 34),
+	Text = "⚙", Font = Enum.Font.GothamBold, TextSize = 20, ZIndex = 6, AutoButtonColor = false, BorderSizePixel = 0,
+}, frame)
+make("UICorner", { CornerRadius = UDim.new(1, 0) }, gear)
+onTheme(function()
+	gear.BackgroundColor3 = Theme.Accent
+	gear.TextColor3 = lum(Theme.Accent) > 0.6 and Color3.fromRGB(60, 30, 80) or Color3.new(1, 1, 1)
+	gear.BackgroundTransparency = 0.05
+end)
+bounceify(gear)
 
 local tabBar = make("Frame", {
-	Position = UDim2.fromOffset(12, 56), Size = UDim2.new(1, -24, 0, 28), BackgroundTransparency = 1, ZIndex = 5,
+	Position = UDim2.fromOffset(12, 56), Size = UDim2.new(1, -24, 0, 30), BackgroundTransparency = 1, ZIndex = 5,
 }, frame)
-make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }, tabBar)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5) }, tabBar)
 
 local pages: { [string]: ScrollingFrame } = {}
 local tabButtons: { [string]: TextButton } = {}
+local activeTab = "farm"
+local lastMainTab = "farm"
 
 local function newPage(name: string): ScrollingFrame
 	local p = make("ScrollingFrame", {
-		Name = name,
-		Position = UDim2.fromOffset(10, 92), Size = UDim2.new(1, -20, 1, -150),
+		Name = name, Position = PAGE_POS, Size = UDim2.new(1, -20, 1, -158),
 		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 		CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ZIndex = 5, Visible = false,
@@ -2227,151 +2615,266 @@ local function newPage(name: string): ScrollingFrame
 	return p
 end
 
-local function showTab(name: string)
-	for n, p in pairs(pages) do p.Visible = (n == name) end
+local function styleTabs()
 	for n, b in pairs(tabButtons) do
-		b.BackgroundColor3 = (n == name) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(30, 20, 45)
-		b.TextColor3 = (n == name) and Color3.fromRGB(40, 10, 70) or Color3.new(1, 1, 1)
+		local on = (n == activeTab)
+		b.BackgroundColor3 = on and Theme.Accent or rowColor()
+		b.BackgroundTransparency = on and 0.05 or 0.25
+		if on then
+			b.TextColor3 = lum(Theme.Accent) > 0.6 and Color3.fromRGB(60, 30, 80) or Color3.new(1, 1, 1)
+		else
+			b.TextColor3 = textColor()
+		end
 	end
 end
+table.insert(themeHooks, styleTabs)
 
+local function showTab(name: string)
+	activeTab = name
+	if name ~= "settings" then lastMainTab = name end
+	for n, p in pairs(pages) do
+		if n == name then
+			if not p.Visible then
+				p.Position = PAGE_POS
+				p.Visible = true
+				if Theme.Anim then
+					p.Position = UDim2.fromOffset(36, 96)
+					tween(p, 0.4, { Position = PAGE_POS }, Enum.EasingStyle.Back)
+				end
+			end
+		else
+			p.Visible = false
+		end
+	end
+	styleTabs()
+end
+
+local tabCount = IS_ADMIN and 5 or 4
+local tabW = math.floor((WIN_W - 24 - (tabCount - 1) * 5) / tabCount)
 local function newTab(name: string, label: string)
 	local b = make("TextButton", {
-		Size = UDim2.fromOffset(72, 28), BackgroundColor3 = Color3.fromRGB(30, 20, 45), BackgroundTransparency = 0.2,
-		Text = label, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), ZIndex = 6,
+		Size = UDim2.fromOffset(tabW, 30), Text = label, Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 6,
+		AutoButtonColor = false, BorderSizePixel = 0,
 	}, tabBar)
-	make("UICorner", { CornerRadius = UDim.new(0, 8) }, b)
+	local c = make("UICorner", {}, b)
+	onTheme(function() c.CornerRadius = UDim.new(0, math.min((Theme.Corner :: number) * 0.5, 14)) end)
 	b.MouseButton1Click:Connect(function() showTab(name) end)
+	bounceify(b)
 	tabButtons[name] = b
 end
 
 local farmPage = newPage("farm")
-newTab("farm", "ฟาร์ม")
-local extraPage = newPage("extra")
-newTab("extra", "เสริม")
+newTab("farm", "🌸 ฟาร์ม")
+local shopPage = newPage("shop")
+newTab("shop", "🍬 ร้าน")
 local pvpPage = newPage("pvp")
-newTab("pvp", "PvP")
+newTab("pvp", "⚔ PvP")
+local sysPage = newPage("sys")
+newTab("sys", "🛠 ระบบ")
 local adminPage: ScrollingFrame? = nil
 if IS_ADMIN then
 	adminPage = newPage("admin")
-	newTab("admin", "แอดมิน")
+	newTab("admin", "👑")
 end
+local settingsPage = newPage("settings")
+
+gear.MouseButton1Click:Connect(function()
+	if activeTab == "settings" then showTab(lastMainTab) else showTab("settings") end
+	if Theme.Anim then tween(gear, 0.6, { Rotation = gear.Rotation + 180 }, Enum.EasingStyle.Elastic) end
+end)
 
 local order = 0
 local function nextOrder(): number order += 1 return order end
 
 local toggleRenderers: { () -> () } = {}
+
 local function rowBase(parent: Instance, height: number): Frame
-	local f = make("Frame", {
-		Size = UDim2.new(1, -4, 0, height), BackgroundColor3 = Color3.fromRGB(18, 12, 30), BackgroundTransparency = 0.35,
-		BorderSizePixel = 0, LayoutOrder = nextOrder(), ZIndex = 5,
-	}, parent)
-	make("UICorner", { CornerRadius = UDim.new(0, 9) }, f)
+	local f = make("Frame", { Size = UDim2.new(1, -4, 0, height), BorderSizePixel = 0, LayoutOrder = nextOrder(), ZIndex = 5 }, parent)
+	local c = make("UICorner", {}, f)
+	onTheme(function()
+		f.BackgroundColor3 = rowColor()
+		f.BackgroundTransparency = 0.18
+		c.CornerRadius = cornerR()
+	end)
 	return f
+end
+
+local function styledLabel(parent: Instance, props: { [string]: any }): TextLabel
+	props.BackgroundTransparency = 1
+	props.ZIndex = props.ZIndex or 6
+	local l = make("TextLabel", props, parent)
+	onTheme(function() l.TextColor3 = textColor() end)
+	return l
+end
+
+-- หมวดพับได้
+local function addSection(page: Instance, titleText: string, open: boolean): Frame
+	local wrap = make("Frame", {
+		Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = nextOrder(),
+	}, page)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, wrap)
+	local header = make("TextButton", {
+		Size = UDim2.new(1, 0, 0, 30), BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = 1, ZIndex = 5,
+	}, wrap)
+	local hc = make("UICorner", {}, header)
+	local arrow = make("TextLabel", {
+		Position = UDim2.fromOffset(10, 0), Size = UDim2.fromOffset(18, 30), BackgroundTransparency = 1, Text = "▾",
+		Font = Enum.Font.GothamBold, TextSize = 14, ZIndex = 6,
+	}, header)
+	local hl = make("TextLabel", {
+		Position = UDim2.fromOffset(30, 0), Size = UDim2.new(1, -40, 1, 0), BackgroundTransparency = 1, Text = titleText,
+		Font = Enum.Font.GothamBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6,
+	}, header)
+	onTheme(function()
+		header.BackgroundColor3 = Theme.Accent
+		header.BackgroundTransparency = 0.55
+		hc.CornerRadius = cornerR()
+		arrow.TextColor3 = textColor()
+		hl.TextColor3 = textColor()
+	end)
+	local body = make("Frame", {
+		Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 2, Visible = open,
+	}, wrap)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, body)
+	arrow.Rotation = open and 0 or -90
+	header.MouseButton1Click:Connect(function()
+		body.Visible = not body.Visible
+		if Theme.Anim then
+			tween(arrow, 0.35, { Rotation = body.Visible and 0 or -90 }, Enum.EasingStyle.Back)
+		else
+			arrow.Rotation = body.Visible and 0 or -90
+		end
+	end)
+	bounceify(header)
+	return body
 end
 
 local function addToggle(parent: Instance, label: string, get: () -> boolean, set: (boolean) -> ())
 	local b = make("TextButton", {
-		Size = UDim2.new(1, -4, 0, 34), BackgroundColor3 = Color3.fromRGB(18, 12, 30), BackgroundTransparency = 0.35,
-		Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = nextOrder(), ZIndex = 5,
-		AutoButtonColor = false, Text = "",
+		Size = UDim2.new(1, -4, 0, 38), BorderSizePixel = 0, LayoutOrder = nextOrder(), ZIndex = 5, AutoButtonColor = false, Text = "",
 	}, parent)
-	make("UICorner", { CornerRadius = UDim.new(0, 9) }, b)
-	make("TextLabel", {
-		Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -80, 1, 0), BackgroundTransparency = 1, Text = label,
-		Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6,
-	}, b)
+	local c = make("UICorner", {}, b)
+	onTheme(function()
+		b.BackgroundColor3 = rowColor()
+		b.BackgroundTransparency = 0.18
+		c.CornerRadius = cornerR()
+	end)
+	styledLabel(b, {
+		Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -70, 1, 0), Text = label, Font = Enum.Font.GothamMedium, TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
+	})
 	local pill = make("Frame", {
-		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(40, 20),
-		BackgroundColor3 = Color3.fromRGB(80, 80, 95), BorderSizePixel = 0, ZIndex = 6,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(42, 22), BorderSizePixel = 0, ZIndex = 6,
 	}, b)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, pill)
 	local knob = make("Frame", {
-		Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0, ZIndex = 7,
+		Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 7,
 	}, pill)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
-	local function render()
+	local function render(animate: boolean)
 		local on = get()
-		pill.BackgroundColor3 = on and Color3.fromRGB(60, 210, 120) or Color3.fromRGB(80, 80, 95)
-		knob.Position = on and UDim2.fromOffset(22, 2) or UDim2.fromOffset(2, 2)
+		local target = on and UDim2.fromOffset(22, 2) or UDim2.fromOffset(2, 2)
+		pill.BackgroundColor3 = on and Theme.Accent or Color3.fromRGB(150, 150, 165)
+		if animate and Theme.Anim then
+			tween(knob, 0.45, { Position = target }, Enum.EasingStyle.Back)
+		else
+			knob.Position = target
+		end
 	end
 	b.MouseButton1Click:Connect(function()
 		set(not get())
-		render()
+		render(true)
 		saveSettings()
 	end)
-	table.insert(toggleRenderers, render)
-	render()
+	bounceify(b)
+	table.insert(toggleRenderers, function() render(false) end)
+	onTheme(function() render(false) end)
 end
 
 local function addButton(parent: Instance, text: string, onClick: (TextButton) -> ()): TextButton
 	local b = make("TextButton", {
-		Size = UDim2.new(1, -4, 0, 34), BackgroundColor3 = Color3.fromRGB(18, 12, 30), BackgroundTransparency = 0.35,
-		Text = text, Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = nextOrder(), ZIndex = 5,
+		Size = UDim2.new(1, -4, 0, 36), BorderSizePixel = 0, Text = text, Font = Enum.Font.GothamBold, TextSize = 12,
+		LayoutOrder = nextOrder(), ZIndex = 5, AutoButtonColor = false, TextWrapped = true,
 	}, parent)
-	make("UICorner", { CornerRadius = UDim.new(0, 9) }, b)
+	local c = make("UICorner", {}, b)
+	onTheme(function()
+		b.BackgroundColor3 = Theme.Accent
+		b.BackgroundTransparency = 0.12
+		b.TextColor3 = lum(Theme.Accent) > 0.6 and Color3.fromRGB(60, 30, 80) or Color3.new(1, 1, 1)
+		c.CornerRadius = cornerR()
+	end)
 	b.MouseButton1Click:Connect(function() onClick(b) end)
+	bounceify(b)
 	return b
 end
 
-local function setMain(v: boolean)
-	State.Enabled = v
-	if not v then
-		setStatus("ปิดอยู่")
-		State.HoldPosition = nil
-		anchorPart.Parent = nil
+local function addButtonRow(parent: Instance, items: { { Text: string, Cb: () -> () } })
+	local row = make("Frame", { Size = UDim2.new(1, -4, 0, 36), BackgroundTransparency = 1, LayoutOrder = nextOrder() }, parent)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+	local w = math.floor(((WIN_W - 24 - 4) - (#items - 1) * 6) / #items)
+	for i, it in ipairs(items) do
+		local b = make("TextButton", {
+			Size = UDim2.fromOffset(w, 36), BorderSizePixel = 0, Text = it.Text, Font = Enum.Font.GothamBold, TextSize = 11,
+			LayoutOrder = i, ZIndex = 5, AutoButtonColor = false, TextWrapped = true,
+		}, row)
+		local c = make("UICorner", {}, b)
+		onTheme(function()
+			b.BackgroundColor3 = Theme.Accent
+			b.BackgroundTransparency = 0.12
+			b.TextColor3 = lum(Theme.Accent) > 0.6 and Color3.fromRGB(60, 30, 80) or Color3.new(1, 1, 1)
+			c.CornerRadius = cornerR()
+		end)
+		b.MouseButton1Click:Connect(function() it.Cb() end)
+		bounceify(b)
 	end
 end
 
-addToggle(farmPage, "ระบบฟาร์มหลัก", function() return State.Enabled end, setMain)
-addToggle(farmPage, "ฟามเลเวล", function() return State.AutoFarm end, function(v) State.AutoFarm = v end)
-addToggle(farmPage, "รับเควสอัตโนมัติ", function() return State.AutoQuest end, function(v) State.AutoQuest = v end)
-addToggle(farmPage, "เก็บผลไม้ (ลำดับที่ 1)", function() return State.AutoFruit end, function(v) State.AutoFruit = v end)
-addToggle(farmPage, "Auto Saber (ทำเควสหา Saber แล้วตีบอส)", function() return State.AutoSaber end, function(v)
-	State.AutoSaber = v
-	if v then SQ.step = 1 SQ.tries = 0 SQ.rounds = 0 end
-end)
-addToggle(farmPage, "Auto Candy (ฟามมอนทุกตัวที่เกิด)", function() return State.AutoCandy end, function(v) State.AutoCandy = v end)
+local function flashButton(b: TextButton, base: string, ok: boolean)
+	b.Text = base .. (ok and "  ✓" or "  ✗")
+	task.delay(1.2, function() if b.Parent then b.Text = base end end)
+end
 
-do
-	local row = rowBase(farmPage, 54)
-	local lbl = make("TextLabel", {
-		Position = UDim2.fromOffset(12, 2), Size = UDim2.new(1, -24, 0, 22), BackgroundTransparency = 1,
-		Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6, Text = "",
-	}, row)
-	local hit = make("Frame", {
-		Position = UDim2.new(0, 8, 0, 28), Size = UDim2.new(1, -16, 0, 24), BackgroundTransparency = 1, ZIndex = 7,
-	}, row)
+local function addSlider(parent: Instance, lo: number, hi: number, get: () -> number, set: (number) -> (), fmt: (number) -> string, onDone: (() -> ())?)
+	local row = rowBase(parent, 56)
+	local lbl = styledLabel(row, {
+		Position = UDim2.fromOffset(12, 3), Size = UDim2.new(1, -24, 0, 22), Font = Enum.Font.GothamMedium, TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left, Text = "",
+	})
+	local hit = make("Frame", { Position = UDim2.new(0, 8, 0, 28), Size = UDim2.new(1, -16, 0, 24), BackgroundTransparency = 1, ZIndex = 7 }, row)
 	local track = make("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), Size = UDim2.new(1, -8, 0, 6),
-		BackgroundColor3 = Color3.fromRGB(80, 80, 95), BorderSizePixel = 0, ZIndex = 7,
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 4, 0.5, 0), Size = UDim2.new(1, -8, 0, 8),
+		BackgroundColor3 = Color3.fromRGB(150, 150, 165), BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 7,
 	}, hit)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
-	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(255, 120, 200), BorderSizePixel = 0, ZIndex = 8 }, track)
+	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, ZIndex = 8 }, track)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
 	local knob = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(16, 16),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(18, 18),
 		BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 9,
 	}, track)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+	local knobStroke = make("UIStroke", { Thickness = 2 }, knob)
+	onTheme(function()
+		fill.BackgroundColor3 = Theme.Accent
+		knobStroke.Color = Theme.Accent
+	end)
 
-	local lo, hi = Config.MinAttackHeight, Config.MaxAttackHeight
 	local function render()
-		local frac = math.clamp((Config.AttackHeight - lo) / (hi - lo), 0, 1)
+		local frac = math.clamp((get() - lo) / (hi - lo), 0, 1)
 		fill.Size = UDim2.fromScale(frac, 1)
 		knob.Position = UDim2.fromScale(frac, 0.5)
-		lbl.Text = ("ความสูงตอนฟาม: %.2f studs  (%d ถึง %d)"):format(Config.AttackHeight, lo, hi)
+		lbl.Text = fmt(get())
 	end
 	local dragging = false
 	local function setFromX(x: number)
 		local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
-		Config.AttackHeight = math.floor((lo + rel * (hi - lo)) * 100 + 0.5) / 100 -- ทศนิยม 2 ตำแหน่ง
+		set(math.floor((lo + rel * (hi - lo)) * 100 + 0.5) / 100) -- ทศนิยม 2 ตำแหน่ง
 		render()
 	end
 	hit.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
+			if Theme.Anim then tween(knob, 0.2, { Size = UDim2.fromOffset(24, 24) }, Enum.EasingStyle.Back) end
 			setFromX(input.Position.X)
 		end
 	end)
@@ -2383,115 +2886,328 @@ do
 	table.insert(connections, UserInputService.InputEnded:Connect(function(input)
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 			dragging = false
-			saveSettings()
+			tween(knob, 0.35, { Size = UDim2.fromOffset(18, 18) }, Enum.EasingStyle.Elastic)
+			if onDone then onDone() else saveSettings() end
 		end
 	end))
 	render()
 end
 
-do
-	local names = { "x1 (ทุก 0.1 วิ)", "x2 (0.03 วิ)", "x3 (0.01 วิ)", "x4 (ทุกเฟรม)", "x5 สูงสุด (ทุกเฟรม x3)" }
-	local function label(): string return "ความเร็วตี: " .. names[Config.Burst] end
-	addButton(farmPage, label(), function(b)
-		Config.Burst = Config.Burst % #names + 1
-		b.Text = label()
-		saveSettings()
+local function addNumberBox(parent: Instance, label: string, get: () -> number, set: (number) -> ())
+	local row = rowBase(parent, 38)
+	styledLabel(row, {
+		Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -110, 1, 0), Text = label, Font = Enum.Font.GothamMedium, TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
+	})
+	local box = make("TextBox", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(86, 26),
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.1, Text = tostring(get()), TextColor3 = Color3.fromRGB(60, 40, 80),
+		Font = Enum.Font.GothamBold, TextSize = 12, ClearTextOnFocus = false, ZIndex = 6,
+	}, row)
+	make("UICorner", { CornerRadius = UDim.new(0, 8) }, box)
+	box.FocusLost:Connect(function()
+		local n = tonumber(box.Text)
+		if n then set(n) end
+		box.Text = tostring(get())
 	end)
 end
 
-do
-	local function label(): string
-		return "อาวุธฟาม: " .. (State.SelectedTool ~= "" and State.SelectedTool or "อัตโนมัติ") .. "  ⟳"
+local function addColorRow(parent: Instance, label: string, key: string)
+	local row = rowBase(parent, 74)
+	styledLabel(row, {
+		Position = UDim2.fromOffset(12, 4), Size = UDim2.new(1, -24, 0, 20), Text = label, Font = Enum.Font.GothamMedium, TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	local hexBox = make("TextBox", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 4), Size = UDim2.fromOffset(86, 22),
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.1, Text = toHex(Theme[key]), TextColor3 = Color3.fromRGB(60, 40, 80),
+		Font = Enum.Font.GothamBold, TextSize = 11, ClearTextOnFocus = false, ZIndex = 6,
+	}, row)
+	make("UICorner", { CornerRadius = UDim.new(0, 8) }, hexBox)
+	local sw = make("Frame", { Position = UDim2.fromOffset(10, 34), Size = UDim2.new(1, -20, 0, 30), BackgroundTransparency = 1, ZIndex = 6 }, row)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }, sw)
+	local function setColor(c: Color3)
+		Theme[key] = c
+		hexBox.Text = toHex(c)
+		applyTheme()
+		saveTheme()
 	end
-	addButton(farmPage, label(), function(b)
-		local names = { "" }
-		for _, t in ipairs(allTools()) do table.insert(names, t.Name) end
-		local idx = table.find(names, State.SelectedTool) or 1
-		State.SelectedTool = names[idx % #names + 1]
-		b.Text = label()
-		saveSettings()
+	local SWATCHES = { "#FFC9E3", "#FF8FC7", "#FF5FA8", "#FFB454", "#FFF0A8", "#CFF5E4", "#2FB98A", "#BFE3FF", "#4DA3FF", "#D8C7FF", "#9A7BFF", "#2A2342", "#1E1E22", "#FFFFFF" }
+	local n = #SWATCHES
+	local size = math.min(24, math.floor((WIN_W - 44 - (n - 1) * 6) / n))
+	for _, hx in ipairs(SWATCHES) do
+		local c = fromHex(hx) :: Color3
+		local s = make("TextButton", {
+			Size = UDim2.fromOffset(size, size), BackgroundColor3 = c, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 7,
+		}, sw)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, s)
+		make("UIStroke", { Thickness = 1.5, Color = Color3.fromRGB(120, 100, 140), Transparency = 0.4 }, s)
+		s.MouseButton1Click:Connect(function() setColor(c) end)
+		bounceify(s)
+	end
+	hexBox.FocusLost:Connect(function()
+		local c = fromHex(hexBox.Text)
+		if c then setColor(c) else hexBox.Text = toHex(Theme[key]) end
 	end)
 end
 
-addToggle(extraPage, "Auto Buso (เปิดตอนรัน / เกิดใหม่)", function() return State.AutoBuso end, function(v)
-	State.AutoBuso = v
-	if v then task.spawn(fireBuso) end
-end)
-addToggle(extraPage, "Auto ซื้อ EXP x2 (ทุก 0.3 วิ)", function() return State.AutoExp end, function(v) State.AutoExp = v end)
-addToggle(extraPage, "ออโต้สุ่มผล (ใช้โคเคน ทุก 0.3 วิ)", function() return State.AutoCandyFruit end, function(v) State.AutoCandyFruit = v end)
-addToggle(extraPage, "ออโต้สุ่มผล BFRandom (ทุก 10 วิ)", function() return State.AutoBFRandom end, function(v) State.AutoBFRandom = v end)
-local function flashButton(b: TextButton, base: string, ok: boolean)
-	b.Text = base .. (ok and "  ✓" or "  ✗")
-	task.delay(1.2, function() if b.Parent then b.Text = base end end)
+local function setMain(v: boolean)
+	State.Enabled = v
+	if not v then
+		setStatus("ปิดอยู่")
+		State.HoldPosition = nil
+		anchorPart.Parent = nil
+	end
 end
-for _, it in ipairs({
-	{ "ซื้อของลำดับที่ 3", "Candy", 3 },
-	{ "ซื้อหมวกซานต้า", "CandyHats", 2 },
-	{ "รีสตัต", "Candy", 2 },
-}) do
-	local text, a, d = it[1], it[2], it[3]
-	addButton(extraPage, text, function(b)
-		local ok = testingBuy(a, "Buy", 1, d)
-		flashButton(b, text, ok)
-	end)
-end
+
+--------------------------------------------------------------------
+-- หน้า ฟาร์ม: ทุกอย่างที่เกี่ยวกับการฟาม (รวมสกิลออโต้ ผลไม้ ตัวช่วย) อยู่ที่นี่
+--------------------------------------------------------------------
 do
-	local stats = { "Melee", "Defense", "Sword", "Gun", "Blox Fruit" }
-	local function label(): string return "อัพสตัตที่เลือก: " .. State.StatChoice .. "  ⟳" end
-	addButton(extraPage, label(), function(b)
-		local idx = table.find(stats, State.StatChoice) or 0
-		State.StatChoice = stats[idx % #stats + 1]
-		b.Text = label()
+	local s1 = addSection(farmPage, "🌸 ฟาร์มหลัก", true)
+	addToggle(s1, "ระบบฟาร์มหลัก (เปิด/ปิดทั้งหมด)", function() return State.Enabled end, setMain)
+	addToggle(s1, "ฟามเลเวล", function() return State.AutoFarm end, function(v) State.AutoFarm = v end)
+	addToggle(s1, "รับเควสอัตโนมัติ", function() return State.AutoQuest end, function(v) State.AutoQuest = v end)
+	addToggle(s1, "Auto Saber (ทำเควสหา Saber แล้วตีบอส)", function() return State.AutoSaber end, function(v)
+		State.AutoSaber = v
+		if v then SQ.step = 1 SQ.tries = 0 SQ.rounds = 0 end
 	end)
-	addToggle(extraPage, "ออโต้อัพสตัต (ทุก 0.01 วิ)", function() return State.AutoStat end, function(v) State.AutoStat = v end)
-end
-addButton(extraPage, "ซื้อฮาคิสังเกต (Ken)", function(b)
-	local ok = kenBuy()
-	b.Text = "ซื้อฮาคิสังเกต (Ken)" .. (ok and "  ✓" or "  ✗")
-	task.delay(1.5, function() if b.Parent then b.Text = "ซื้อฮาคิสังเกต (Ken)" end end)
-end)
-addButton(extraPage, "Boot Ultra FPS (ภาพกาก ขาวดำ ลดแลคสุด)", function(b)
-	applyUltraFps()
-	b.Text = "Boot Ultra FPS: เปิดแล้ว (ย้อนกลับต้อง rejoin)"
-end)
-local noRenderOn = false
-addToggle(extraPage, "ปิดเรนเดอร์ 3D (No Render) *ถ้ามอนไม่เกิดให้ปิด", function() return noRenderOn end, function(v) noRenderOn = v setNoRender(v) end)
-addButton(extraPage, "Dump เควส Saber (ไฟล์ saber_dump.txt)", function(b)
-	b.Text = "กำลัง Dump..."
-	task.spawn(function()
-		local n = saberDump()
-		b.Text = ("Dump แล้ว %d บรรทัด -> PR_AutoFarm_Configs/saber_dump.txt"):format(n)
-	end)
-end)
-addToggle(extraPage, "กันตกแมพ / ล็อกตัว", function() return Config.AntiFall end, function(v)
-	Config.AntiFall = v
-	if not v then anchorPart.Parent = nil State.HoldPosition = nil end
-end)
-addToggle(extraPage, "กันน้ำ", function() return State.WaterWalk end, function(v) State.WaterWalk = v end)
+	addToggle(s1, "Auto Candy (ฟามมอนทุกตัวที่เกิด)", function() return State.AutoCandy end, function(v) State.AutoCandy = v end)
+	addToggle(s1, "ตีมอนใกล้ๆ ตอนรอมอนหลักเกิด", function() return Config.AllowSecondary end, function(v) Config.AllowSecondary = v end)
 
-local statusLabel = make("TextLabel", {
-	AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -8), Size = UDim2.new(1, -150, 0, 46),
-	BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.new(1, 1, 1),
-	TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Bottom, ZIndex = 6, Text = "",
-}, frame)
-make("UIStroke", { Thickness = 1, Color = Color3.fromRGB(40, 0, 60), Transparency = 0.3 }, statusLabel)
+	local s2 = addSection(farmPage, "⚔ การโจมตี", true)
+	do
+		local names = { "x1 (ทุก 0.1 วิ)", "x2 (0.03 วิ)", "x3 (0.01 วิ)", "x4 (ทุกเฟรม)", "x5 สูงสุด (ทุกเฟรม x3)" }
+		local function label(): string return "ความเร็วตี: " .. names[Config.Burst] .. "  ⟳" end
+		addButton(s2, label(), function(b)
+			Config.Burst = Config.Burst % #names + 1
+			b.Text = label()
+			saveSettings()
+		end)
+	end
+	do
+		local function label(): string
+			return "อาวุธฟาม: " .. (State.SelectedTool ~= "" and State.SelectedTool or "อัตโนมัติ") .. "  ⟳"
+		end
+		addButton(s2, label(), function(b)
+			local names = { "" }
+			for _, t in ipairs(allTools()) do table.insert(names, t.Name) end
+			local idx = table.find(names, State.SelectedTool) or 1
+			State.SelectedTool = names[idx % #names + 1]
+			b.Text = label()
+			saveSettings()
+		end)
+	end
+	addSlider(s2, Config.MinAttackHeight, Config.MaxAttackHeight, function() return Config.AttackHeight end,
+		function(v) Config.AttackHeight = v end,
+		function(v) return ("ความสูงตอนฟาม: %.2f studs  (%d ถึง %d)"):format(v, Config.MinAttackHeight, Config.MaxAttackHeight) end)
+	addSlider(s2, Config.MinBehind, Config.MaxBehind, function() return Config.BehindDist end,
+		function(v) Config.BehindDist = v end,
+		function(v) return ("ลอยหลังมอน: %.2f studs  (ติดลบ = ข้างหน้า)"):format(v) end)
+	addToggle(s2, "หันหน้าเข้ามอนแนวนอน (ตัวไม่เอียง)", function() return Config.FaceFlat end, function(v) Config.FaceFlat = v end)
+
+	local s3 = addSection(farmPage, "🍎 ผลไม้", true)
+	addToggle(s3, "เก็บผลไม้ (ลำดับที่ 1)", function() return State.AutoFruit end, function(v) State.AutoFruit = v end)
+	addToggle(s3, "Bring Fruit (ดึงผลไม้มาหาตัว ไม่วาปไปเก็บ)", function() return State.BringFruit end, function(v) State.BringFruit = v end)
+
+	local s4 = addSection(farmPage, "✨ สกิลออโต้ (ทดลอง)", true)
+	addToggle(s4, "Skill No Cooldown (กดสกิลค้างยิงถี่)", function() return State.NoCooldown end, function(v) State.NoCooldown = v end)
+	addToggle(s4, "ใช้สกิลออโต้ตอนฟาม (กดสกิลเองก่อน 1 รอบ)", function() return State.AutoSkill end, function(v) State.AutoSkill = v end)
+	addToggle(s4, "ใช้เวลาสกิลเดิมของเกม (ถ้า 0 ไม่ได้ผล)", function() return Config.SkillKeepGameDuration end, function(v) Config.SkillKeepGameDuration = v end)
+
+	local s5 = addSection(farmPage, "🛡 ตัวช่วยฟาร์ม", true)
+	addToggle(s5, "Auto Buso (เปิดตอนรัน / เกิดใหม่)", function() return State.AutoBuso end, function(v)
+		State.AutoBuso = v
+		if v then task.spawn(fireBuso) end
+	end)
+	addToggle(s5, "Auto ซื้อ EXP x2 (ทุก 0.3 วิ)", function() return State.AutoExp end, function(v) State.AutoExp = v end)
+	do
+		local stats = { "Melee", "Defense", "Sword", "Gun", "Blox Fruit" }
+		local function label(): string return "อัพสตัตที่เลือก: " .. State.StatChoice .. "  ⟳" end
+		addButton(s5, label(), function(b)
+			local idx = table.find(stats, State.StatChoice) or 0
+			State.StatChoice = stats[idx % #stats + 1]
+			b.Text = label()
+		end)
+		addToggle(s5, "ออโต้อัพสตัต (ทุก 0.01 วิ)", function() return State.AutoStat end, function(v) State.AutoStat = v end)
+	end
+	addToggle(s5, "กันตกแมพ / ล็อกตัว", function() return Config.AntiFall end, function(v)
+		Config.AntiFall = v
+		if not v then anchorPart.Parent = nil State.HoldPosition = nil end
+	end)
+	addToggle(s5, "กันน้ำ", function() return State.WaterWalk end, function(v) State.WaterWalk = v end)
+end
+
+--------------------------------------------------------------------
+-- หน้า ร้าน: สุ่มผล / ซื้อของ
+--------------------------------------------------------------------
+do
+	local r1 = addSection(shopPage, "🎰 สุ่มผล", true)
+	addToggle(r1, "ออโต้สุ่มผล (โคเคน ทุก 0.3 วิ)", function() return State.AutoCandyFruit end, function(v) State.AutoCandyFruit = v end)
+	addToggle(r1, "ออโต้สุ่มผล BFRandom (ทุก 10 วิ)", function() return State.AutoBFRandom end, function(v) State.AutoBFRandom = v end)
+	local r2 = addSection(shopPage, "🛒 ร้านค้า", true)
+	for _, it in ipairs({
+		{ "ซื้อของลำดับที่ 3", "Candy", 3 },
+		{ "ซื้อหมวกซานต้า", "CandyHats", 2 },
+		{ "รีสตัต", "Candy", 2 },
+	}) do
+		local text, a, d = it[1], it[2], it[3]
+		addButton(r2, text, function(b)
+			local ok = testingBuy(a, "Buy", 1, d)
+			flashButton(b, text, ok)
+		end)
+	end
+	addButton(r2, "ซื้อฮาคิสังเกต (Ken)", function(b)
+		flashButton(b, "ซื้อฮาคิสังเกต (Ken)", kenBuy())
+	end)
+end
+
+--------------------------------------------------------------------
+-- หน้า PvP
+--------------------------------------------------------------------
+do
+	local p1 = addSection(pvpPage, "⚔ ผู้เล่น", true)
+	addToggle(p1, "PvP ล่าผู้เล่น (วาปหา 10 วิแล้วเปลี่ยนเป้า)", function() return State.PvPHunt end, function(v) State.PvPHunt = v end)
+	addToggle(p1, "ESP ผู้เล่น (แดง=เปิด PvP เขียว=ปลอดภัย + เลเวล)", function() return State.ESP end, function(v) State.ESP = v end)
+	local p2 = addSection(pvpPage, "🎯 Aimbot", true)
+	addToggle(p2, "ล็อคเป้า Aimbot (คนใกล้สุดในระยะ)", function() return State.AimLock end, function(v) State.AimLock = v end)
+	addNumberBox(p2, "ระยะ Aimbot (พิมพ์เลข studs)", function() return Config.AimRange end, function(v) Config.AimRange = math.clamp(v, 5, 5000) end)
+	local p3 = addSection(pvpPage, "💨 วิ่งไว", true)
+	addToggle(p3, "วิ่งไว", function() return State.SpeedRun end, function(v) State.SpeedRun = v end)
+	addNumberBox(p3, "ความเร็ววิ่ง (พิมพ์เลข)", function() return Config.RunSpeed end, function(v) Config.RunSpeed = math.clamp(v, 16, 500) end)
+end
+
+--------------------------------------------------------------------
+-- หน้า ระบบ: ลดแลค / เครื่องมือ dump
+--------------------------------------------------------------------
+do
+	local y1 = addSection(sysPage, "🚀 ลดแลค", true)
+	addButton(y1, "Boot Ultra FPS (ภาพกาก ขาวดำ ลดแลคสุด)", function(b)
+		applyUltraFps()
+		b.Text = "Boot Ultra FPS: เปิดแล้ว (ย้อนกลับต้อง rejoin)"
+	end)
+	local noRenderOn = false
+	addToggle(y1, "ปิดเรนเดอร์ 3D (ถ้ามอนไม่เกิดให้ปิด)", function() return noRenderOn end, function(v) noRenderOn = v setNoRender(v) end)
+	local y2 = addSection(sysPage, "🧰 เครื่องมือ", true)
+	addButton(y2, "Dump เควส Saber (ไฟล์ saber_dump.txt)", function(b)
+		b.Text = "กำลัง Dump..."
+		task.spawn(function()
+			local n = saberDump()
+			b.Text = ("Dump แล้ว %d บรรทัด -> PR_AutoFarm_Configs/saber_dump.txt"):format(n)
+		end)
+	end)
+	addButton(y2, "เซฟบันทึกสกิล (skill_log.txt)", function(b)
+		b.Text = saveSkillLog()
+		task.delay(3, function() b.Text = "เซฟบันทึกสกิล (skill_log.txt)" end)
+	end)
+	addButton(y2, "คัดลอกพิกัดตัวเอง (Vector3)", function(b)
+		local _, hrp = getChar()
+		if hrp then
+			local p = hrp.Position
+			local txt = ("Vector3.new(%.1f, %.1f, %.1f)"):format(p.X, p.Y, p.Z)
+			pcall(function() if setclipboard then setclipboard(txt) end end)
+			b.Text = txt
+			task.delay(3, function() b.Text = "คัดลอกพิกัดตัวเอง (Vector3)" end)
+		end
+	end)
+end
+
+--------------------------------------------------------------------
+-- หน้า ⚙ ตั้งค่า UI
+--------------------------------------------------------------------
+local reloadBackground: (any) -> ()
+do
+	local bgBusy = false
+	reloadBackground = function(cb)
+		if bgBusy then return end
+		bgBusy = true
+		task.spawn(function()
+			local id = loadBackgroundAsset()
+			bgBusy = false
+			if id and alive then
+				setBackgroundImage(id)
+			end
+			if cb then cb(id ~= nil) end
+		end)
+	end
+
+	local t1 = addSection(settingsPage, "🎨 สไตล์สำเร็จรูป", true)
+	local function usePreset(name: string)
+		local keepUrl = Theme.ImageUrl
+		applyPresetTable(THEME_PRESETS[name])
+		Theme.ImageUrl = keepUrl
+		applyTheme()
+		saveTheme()
+		if Theme.Anim then
+			winScale.Scale = 0.94
+			tween(winScale, 0.6, { Scale = 1 }, Enum.EasingStyle.Elastic)
+		end
+	end
+	addButtonRow(t1, {
+		{ Text = "🌸 kaimook (ของผม)", Cb = function() usePreset("kaimook") end },
+		{ Text = "⬜ UI เรียบ", Cb = function() usePreset("plain") end },
+	})
+	addButtonRow(t1, {
+		{ Text = "🍃 มิ้นต์", Cb = function() usePreset("mint") end },
+		{ Text = "🌙 ราตรี", Cb = function() usePreset("night") end },
+	})
+
+	local t2 = addSection(settingsPage, "🖌 สีของ UI", true)
+	addColorRow(t2, "สีพื้นหลังหน้าต่าง", "Frame")
+	addColorRow(t2, "สีกรอบ (ตอนปิดขอบรุ้ง)", "Border")
+	addColorRow(t2, "สีปุ่ม / สีเน้น", "Accent")
+	local function themeToggle(parent: Instance, label: string, key: string)
+		addToggle(parent, label, function() return Theme[key] end, function(v)
+			Theme[key] = v
+			applyTheme()
+			saveTheme()
+		end)
+	end
+	themeToggle(t2, "ขอบรุ้งหมุน", "Rainbow")
+	themeToggle(t2, "แอนิเมชันดึ๋งๆ", "Anim")
+	addSlider(t2, 0, 0.9, function() return Theme.Transp end, function(v) Theme.Transp = v applyTheme() end,
+		function(v) return ("ความโปร่งใสหน้าต่าง: %.2f"):format(v) end, saveTheme)
+	addSlider(t2, 4, 36, function() return Theme.Corner end, function(v) Theme.Corner = v applyTheme() end,
+		function(v) return ("ความโค้งมุม: %d"):format(math.floor(v + 0.5)) end, saveTheme)
+
+	local t3 = addSection(settingsPage, "🖼 รูปพื้นหลัง", true)
+	themeToggle(t3, "ใช้รูปพื้นหลัง", "UseImage")
+	local urlRow = rowBase(t3, 40)
+	local urlBox = make("TextBox", {
+		Position = UDim2.fromOffset(8, 6), Size = UDim2.new(1, -16, 0, 28), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.1,
+		Text = Theme.ImageUrl, PlaceholderText = "วางลิงก์รูป .png/.jpg ตรงๆ", TextColor3 = Color3.fromRGB(60, 40, 80),
+		PlaceholderColor3 = Color3.fromRGB(150, 130, 170), Font = Enum.Font.Gotham, TextSize = 12, ClearTextOnFocus = false, ZIndex = 6,
+		TextXAlignment = Enum.TextXAlignment.Left, ClipsDescendants = true,
+	}, urlRow)
+	make("UICorner", { CornerRadius = UDim.new(0, 8) }, urlBox)
+	addButtonRow(t3, {
+		{ Text = "ใช้รูปนี้", Cb = function()
+			Theme.ImageUrl = urlBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+			Theme.UseImage = true
+			saveTheme()
+			reloadBackground(function(ok)
+				applyTheme()
+				urlBox.PlaceholderText = ok and "โหลดรูปสำเร็จ ✓" or "โหลดรูปไม่ได้ ✗ (ต้องเป็นลิงก์ .png/.jpg ตรงๆ)"
+			end)
+		end },
+		{ Text = "ใช้รูปเริ่มต้น", Cb = function()
+			Theme.ImageUrl = ""
+			urlBox.Text = ""
+			saveTheme()
+			reloadBackground(function(ok)
+				urlBox.PlaceholderText = ok and "ใช้รูปที่ตั้งไว้บนสุดของสคริปต์ ✓" or "ไม่มีรูปเริ่มต้น"
+			end)
+		end },
+	})
+	styledLabel(t3, {
+		Size = UDim2.new(1, -4, 0, 32), Text = "รูปแบบ base64 ใส่ที่ตัวแปร USER_BG_B64 บนสุดของสคริปต์ (วิธีเดิม)", Font = Enum.Font.Gotham,
+		TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = nextOrder(),
+	})
+end
 
 local adminRows: { [number]: any } = {}
 local adminStatusLbl: TextLabel? = nil
 local adminSearch = ""
-addToggle(pvpPage, "PvP ล่าผู้เล่น (วาปหา 10 วิแล้วเปลี่ยนเป้า)", function() return State.PvPHunt end, function(v) State.PvPHunt = v end)
-addToggle(pvpPage, "ล็อคเป้า Aimbot (กล้อง+สกิล)", function() return State.AimLock end, function(v) State.AimLock = v end)
-addToggle(pvpPage, "ESP ผู้เล่น (แดง=เปิด PvP เขียว=ปลอดภัย)", function() return State.ESP end, function(v) State.ESP = v end)
-addToggle(pvpPage, "วิ่งไว", function() return State.SpeedRun end, function(v) State.SpeedRun = v end)
-do
-	local speeds = { 32, 50, 60, 80, 120, 200 }
-	local function label(): string return ("ความเร็ววิ่ง: %d  ⟳"):format(Config.RunSpeed) end
-	addButton(pvpPage, label(), function(b)
-		local idx = table.find(speeds, Config.RunSpeed) or 0
-		Config.RunSpeed = speeds[idx % #speeds + 1]
-		b.Text = label()
-	end)
-end
 
 if IS_ADMIN and adminPage then
 	local ap = adminPage :: ScrollingFrame
@@ -2671,64 +3387,93 @@ if IS_ADMIN and adminPage then
 	end
 end
 
+-- ฟุตเตอร์สถานะ
+local footer = make("Frame", {
+	AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -10), Size = UDim2.new(1, -20, 0, 44), BorderSizePixel = 0, ZIndex = 5,
+}, frame)
+local footerCorner = make("UICorner", {}, footer)
+onTheme(function()
+	footer.BackgroundColor3 = rowColor()
+	footer.BackgroundTransparency = 0.12
+	footerCorner.CornerRadius = cornerR()
+end)
+local statusLabel = styledLabel(footer, {
+	Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), Font = Enum.Font.GothamMedium, TextSize = 11, TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Text = "",
+})
+
 showTab("farm")
 
 --------------------------------------------------------------------
--- ปุ่มเปิด/ปิด UI เล็ก (มุมซ้ายบน มีรูป + ชื่อ hub) ลากย้ายได้
+-- ปุ่มเปิด/ปิด UI เล็ก ๆ (ลากย้ายได้ แทนปุ่มกากบาท)
 --------------------------------------------------------------------
 local miniBtn = make("ImageButton", {
-	Name = "Toggle",
-	Position = UDim2.new(0, 14, 0, 14), Size = UDim2.fromOffset(72, 72),
-	BackgroundColor3 = Color3.fromRGB(255, 70, 150), BorderSizePixel = 0, ScaleType = Enum.ScaleType.Crop,
-	ImageTransparency = 1, AutoButtonColor = false, ZIndex = 20,
+	Name = "Toggle", Position = UDim2.new(0, 14, 0, 14), Size = UDim2.fromOffset(60, 60), BorderSizePixel = 0,
+	ScaleType = Enum.ScaleType.Crop, ImageTransparency = 1, AutoButtonColor = false, ZIndex = 20,
 }, gui)
-make("UICorner", { CornerRadius = UDim.new(0, 12) }, miniBtn)
-make("UIGradient", {
-	Rotation = 45,
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(125, 45, 255)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 40, 140)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 160, 40)),
-	}),
+local miniCorner = make("UICorner", { CornerRadius = UDim.new(0, 18) }, miniBtn)
+local miniStroke = make("UIStroke", { Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.new(1, 1, 1) }, miniBtn)
+local miniStrokeGrad = make("UIGradient", { Color = RAINBOW }, miniStroke)
+table.insert(rainbowGradients, miniStrokeGrad)
+local miniIcon = make("TextLabel", {
+	Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 4), BackgroundTransparency = 1, Text = "🍡", TextSize = 24,
+	Font = Enum.Font.GothamBold, ZIndex = 22,
 }, miniBtn)
-addRainbowStroke(miniBtn, 2)
 local miniName = make("TextLabel", {
-	Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 2), BackgroundTransparency = 1,
-	Text = Config.HubName, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack, TextSize = 10, ZIndex = 22,
+	Size = UDim2.new(1, 0, 0, 16), Position = UDim2.new(0, 0, 1, -20), BackgroundTransparency = 1, Text = Config.HubName,
+	Font = Enum.Font.GothamBlack, TextSize = 9, ZIndex = 22, TextTruncate = Enum.TextTruncate.AtEnd,
 }, miniBtn)
-make("UIStroke", { Thickness = 1.2, Color = Color3.fromRGB(60, 0, 80) }, miniName)
+local miniNameStroke = make("UIStroke", { Thickness = 1.1, Color = Color3.fromRGB(60, 0, 80) }, miniName)
+onTheme(function()
+	local hasImg = Theme.UseImage and bgImageId ~= nil
+	miniCorner.CornerRadius = UDim.new(0, math.max(8, math.min((Theme.Corner :: number) * 0.7, 22)))
+	miniBtn.BackgroundColor3 = Theme.Accent
+	miniBtn.BackgroundTransparency = 0.05
+	miniBtn.ImageTransparency = hasImg and 0 or 1
+	miniIcon.Visible = Theme.Mode ~= "plain"
+	miniIcon.TextTransparency = hasImg and 1 or 0
+	miniName.TextColor3 = (hasImg or lum(Theme.Accent) < 0.6) and Color3.new(1, 1, 1) or Color3.fromRGB(60, 30, 80)
+	miniNameStroke.Enabled = hasImg
+	miniStroke.Thickness = Theme.Mode == "plain" and 1.5 or 2.5
+	miniStrokeGrad.Enabled = Theme.Rainbow
+	miniStroke.Color = Theme.Rainbow and Color3.new(1, 1, 1) or Theme.Border
+	if bgImageId then miniBtn.Image = bgImageId :: string end
+end)
+bounceify(miniBtn)
 
--- หน้าตา: ไม่มีรูป = พื้นหลังดำ/เทา โปร่งใสนิดๆ  /  มีรูป = ไล่สีม่วง-ชมพู-ส้ม + รูป
-local miniGrad = miniBtn:FindFirstChildOfClass("UIGradient")
-local function setSkin(withImage: boolean)
-	if withImage then
-		frame.BackgroundColor3 = Color3.new(1, 1, 1)
-		frame.BackgroundTransparency = 0
-		frameGrad.Enabled = true
-		dim.Visible = true
-		miniBtn.BackgroundColor3 = Color3.fromRGB(255, 70, 150)
-		miniBtn.BackgroundTransparency = 0
-		if miniGrad then miniGrad.Enabled = true end
+-- เปิด/ปิดหน้าต่างพร้อมแอนิเมชันเด้ง
+local winOpen = true
+local winToken = 0
+local function setWindowVisible(v: boolean)
+	winOpen = v
+	winToken += 1
+	local my = winToken
+	if v then
+		frame.Visible = true
+		if Theme.Anim then
+			winScale.Scale = 0.6
+			tween(winScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
+		else
+			winScale.Scale = 1
+		end
 	else
-		frame.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
-		frame.BackgroundTransparency = UI_FALLBACK_TRANSPARENCY
-		frameGrad.Enabled = false
-		dim.Visible = false
-		miniBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
-		miniBtn.BackgroundTransparency = UI_FALLBACK_TRANSPARENCY
-		if miniGrad then miniGrad.Enabled = false end
+		if Theme.Anim then
+			tween(winScale, 0.2, { Scale = 0.6 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+			task.delay(0.22, function()
+				if my == winToken then frame.Visible = false end
+			end)
+		else
+			frame.Visible = false
+		end
 	end
 end
-setSkin(false)
 
-miniBtn.MouseButton1Click:Connect(function() frame.Visible = not frame.Visible end)
-closeBtn.MouseButton1Click:Connect(function() frame.Visible = false end)
-
-local function makeDraggable(handle: GuiObject, target: GuiObject)
-	local dragging, dragStart, startPos = false, Vector2.zero, target.Position
+local function makeDraggable(handle: GuiObject, target: GuiObject, onClick: (() -> ())?)
+	local dragging, dragStart, startPos, moved = false, Vector2.zero, target.Position, 0
 	table.insert(connections, handle.InputBegan:Connect(function(i: InputObject)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
+			moved = 0
 			dragStart = Vector2.new(i.Position.X, i.Position.Y)
 			startPos = target.Position
 		end
@@ -2736,33 +3481,42 @@ local function makeDraggable(handle: GuiObject, target: GuiObject)
 	table.insert(connections, UserInputService.InputChanged:Connect(function(i: InputObject)
 		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 			local d = Vector2.new(i.Position.X, i.Position.Y) - dragStart
-			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			moved = math.max(moved, d.Magnitude)
+			if moved > 6 then
+				target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
 		end
 	end))
 	table.insert(connections, UserInputService.InputEnded:Connect(function(i: InputObject)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
 			dragging = false
+			if moved <= 6 and onClick then onClick() end
 		end
 	end))
 end
-makeDraggable(title, frame)
-makeDraggable(tabBar, frame)
-makeDraggable(miniBtn, miniBtn)
+makeDraggable(dragZone, frame)
+makeDraggable(miniBtn, miniBtn, function() setWindowVisible(not winOpen) end)
 
-task.spawn(function()
-	local id = loadBackgroundAsset()
-	if id and alive then
-		girl.Image = id
-		girl.ImageTransparency = 0.02
-		setSkin(true)
-		miniBtn.Image = id
-		miniBtn.ImageTransparency = 0
-	end
-end)
+-- เปิดหน้าต่างครั้งแรกให้เด้งเข้ามา
+if Theme.Anim then
+	winScale.Scale = 0.6
+	tween(winScale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+task.spawn(function() reloadBackground(nil) end)
 
 table.insert(connections, RunService.RenderStepped:Connect(function()
-	local rot = (os.clock() * 70) % 360
-	for _, g in ipairs(rainbowGradients) do g.Rotation = rot end
+	local t = os.clock()
+	if Theme.Rainbow then
+		local rot = (t * 70) % 360
+		for _, g in ipairs(rainbowGradients) do g.Rotation = rot end
+	end
+	if Theme.Mode ~= "plain" and frame.Visible then
+		for i, s in ipairs(sparkles) do
+			s.TextTransparency = 0.15 + 0.4 * (0.5 + 0.5 * math.sin(t * 2.2 + i * 1.7))
+			s.Position = UDim2.new(1, -150 - i * 22, 0, 12 + math.floor(math.sin(t * 1.6 + i) * 2.5 + 0.5))
+		end
+	end
 end))
 
 task.spawn(function()
@@ -2770,13 +3524,17 @@ task.spawn(function()
 		pcall(function()
 			local lic = ""
 			if License.Enabled then
-				lic = License.Admin and "\nสิทธิ์: แอดมิน" or ("\nเหลือเวลา: " .. fmtDur(licenseRemaining()))
+				lic = License.Admin and " • สิทธิ์: แอดมิน" or (" • เหลือ: " .. fmtDur(licenseRemaining()))
 			end
-			statusLabel.Text = ("สถานะ: %s\nเลเวล: %d%s"):format(State.Status, getLevel(), lic)
+			statusLabel.Text = ("🌸 %s\nเลเวล %d%s"):format(State.Status, getLevel(), lic)
 		end)
 		task.wait(0.25)
 	end
 end)
+end
+buildUI()
+
+
 
 --------------------------------------------------------------------
 -- เชื่อม Loop
