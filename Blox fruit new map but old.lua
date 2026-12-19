@@ -9,7 +9,7 @@ end
 local USER_BG_URL = ""   -- ลิงก์รูปพื้นหลังแบบตรงๆ (.png/.jpg) ถ้าใส่ จะใช้ก่อน
 local USER_BG_B64 = ""   -- หรือวาง base64 ของรูปตรงนี้ (จะมี data:image/...;base64, นำหน้าหรือขึ้นบรรทัดใหม่ก็ได้)
 -- ถ้าเว้นว่างทั้งสองอย่าง จะใช้รูปเริ่มต้นที่ฝังไว้
-local UI_FALLBACK_TRANSPARENCY = 0.25 -- ตอนไม่มีรูป: พื้นหลังดำ/เทา โปร่งใส 0-1 (0.25 = เห็นพื้นหลังเกมนิดๆ)
+local UI_FALLBACK_TRANSPARENCY = 0.45 -- ตอนไม่มีรูป: พื้นหลังดำ/เทา โปร่งใส 0-1 (0.25 = เห็นพื้นหลังเกมนิดๆ)
 local LOW_LAG_ON_RUN = true -- ลดแลคแบบเบาๆ ตอนรัน (ปิดเงา/เอฟเฟกต์หน้าจอ) ตั้ง false ถ้าไม่ต้องการ
 -- =====================================================================
 
@@ -33,6 +33,15 @@ local Enemies = workspace:WaitForChild("Enemies", 15)
 local Remotes = ReplicatedStorage:WaitForChild("Remotes", 15)
 local QuestRemote: any = Remotes and Remotes:FindFirstChild("QuestRequest")
 
+-- Auto-join Pirates on run (for auto-rejoin / AFK farming)
+pcall(function()
+	local tc = Remotes and Remotes:FindFirstChild("TeamChosen")
+	if tc and tc:IsA("RemoteEvent") then
+		tc:FireServer("Pirates")
+	end
+end)
+
+
 --------------------------------------------------------------------
 -- Config / ตั้งค่าชื่อ UI + รูปพื้นหลัง (แก้ตรงนี้ได้เลย ผู้เล่นแก้ไม่ได้)
 --------------------------------------------------------------------
@@ -48,15 +57,15 @@ local Config = {
 	ExpBuyInterval = 0.3,
 
 	AttackHeight = 8,
-	MinAttackHeight = -10,
-	MaxAttackHeight = 20,
+	MinAttackHeight = -30,
+	MaxAttackHeight = 50,
 	BehindDist = 4,          -- ลอยอยู่ข้างหลังมอนกี่ studs (ติดลบ = ข้างหน้า)
-	MinBehind = -20,
-	MaxBehind = 20,
+	MinBehind = -50,
+	MaxBehind = 50,
 	FaceFlat = true,         -- หันหน้าเข้าหามอนแนวนอนเสมอ (ตัวไม่เอียง)
-	SkillSpamInterval = 0.05,
+	SkillSpamInterval = 0,
 	SkillHold = 0.12,            -- ออโต้สกิล: กดปุ่มค้างกี่วินาที (ปุ่มจริงผ่าน VirtualInputManager)
-	AutoSkillInterval = 0.25,    -- ออโต้สกิล: เว้นกี่วินาทีต่อสกิล
+	AutoSkillInterval = 0,    -- ออโต้สกิล: เว้นกี่วินาทีต่อสกิล
 	SaberBackOff = 3,            -- รองหยดน้ำ: ถอยตัวห่างจุดหยดกี่ studs (ให้แก้วที่ถืออยู่ใต้หยดพอดี)
 	TpHeight = 300,              -- วาปเกาะ: ลอยสูงจากเกาะกี่ studs แล้วตกลงมา
 	ChestCycleWait = 25,         -- Auto Chest: รอกี่วินาทีก่อนวนเก็บรอบใหม่
@@ -67,6 +76,9 @@ local Config = {
 	},
 	SkillDuration = 0,           -- เวลาสกิลที่ส่งให้เซิร์ฟเวอร์ (0 = สั้นสุด) เกมส่งปกติ 0.25 / 1 / 2
 	SkillKeepGameDuration = false, -- true = ใช้เวลาเดิมของเกม (ถ้า 0 ไม่ผ่าน ลองเปิดตัวนี้)
+	SkillRange = 80,             -- ระยะตรวจจับมอนสำหรับสกิลฟาม (studs)
+	SkillUpdatesPerCast = 3,     -- จำนวนแพ็กเก็ต "update" ต่อ 1 รอบยิงสกิล
+	SkillZeroCooldown = true,    -- true = dur 0 (ลดคูลดาวน์ฝั่งแพ็กเก็ต), false = ใช้เวลาเดิม
 	QuestRefresh = 1,
 	FruitScanDelay = 0.08,
 	SwapTool = false,       -- เลิกใช้ (ตอนนี้ถือของที่เลือกไว้ค้างไว้)
@@ -308,6 +320,23 @@ local State = {
 	LastQuestTime = 0,
 	QuestBusy = false,
 	HoldPosition = nil :: Vector3?,
+	SelectedBoss = "",
+	BossFarmQuest = true,
+	AutoGunFire = false,
+	GunAimPos = Vector3.zero,
+	FruitStockChoice = "Light-Light",
+	FightStyleChoice = "Electric",
+	SwordChoice = "Bisento",
+	GunChoice = "Cannon",
+	AbilityChoice = "Buso",
+	SkillMasteryReq = { Z = 1, X = 50, C = 100, V = 150, F = 1 } :: { [string]: number },
+	SkillFirstCastDone = {} :: { [string]: boolean },
+	SkillUseExactPacket = true, -- ใช้แพ็กเก็ตแบบ SkillState + Tool.Remote (Z/X/C/V/F + update)
+	SkillAutoDetectRemote = true, -- สแกนหา RemoteEvent/RemoteFunction ของสกิลอัตโนมัติ
+	SkillDetectedMode = "AUTO",
+	FruitManualFirstCast = true,
+	PvPSkillAim = true,
+	PvPAutoEnable = true,
 }
 
 local function saveSettings()
@@ -335,6 +364,116 @@ local function saveSettings()
 			writefile(SAVE_FILE, HttpService:JSONEncode(payload))
 		end
 	end)
+end
+
+
+--------------------------------------------------------------------
+-- Manual Save / Reset All Functions
+--------------------------------------------------------------------
+local function saveAllSettings()
+	saveSettings()
+	pcall(function()
+		if writefile then
+			if makefolder and (not isfolder or not isfolder(SAVE_DIR)) then makefolder(SAVE_DIR) end
+			local fullPayload = {
+				Enabled = State.Enabled, AutoFruit = State.AutoFruit, AutoQuest = State.AutoQuest,
+				AutoFarm = State.AutoFarm, WaterWalk = State.WaterWalk, AutoSaber = State.AutoSaber,
+				AutoCandy = State.AutoCandy, AutoChest = State.AutoChest, AutoAccessory = State.AutoAccessory,
+				AccessoryChoice = State.AccessoryChoice, BringFruit = State.BringFruit, NoCooldown = State.NoCooldown,
+				AutoSkill = State.AutoSkill, SkillKeys = State.SkillKeys, AutoBuso = State.AutoBuso,
+				AutoExp = State.AutoExp, AutoStat = State.AutoStat, StatChoice = State.StatChoice,
+				SelectedTool = State.SelectedTool, SelectedBoss = State.SelectedBoss, BossFarmQuest = State.BossFarmQuest,
+				AutoGunFire = State.AutoGunFire, GunChoice = State.GunChoice, FightStyleChoice = State.FightStyleChoice,
+				SwordChoice = State.SwordChoice, AbilityChoice = State.AbilityChoice, FruitStockChoice = State.FruitStockChoice,
+				PvPHunt = State.PvPHunt, ESP = State.ESP, AimLock = State.AimLock, PvPSkillAim = State.PvPSkillAim,
+				PvPAutoEnable = State.PvPAutoEnable, SpeedRun = State.SpeedRun, Burst = Config.Burst,
+				AttackHeight = Config.AttackHeight, BehindDist = Config.BehindDist, FaceFlat = Config.FaceFlat,
+				AllowSecondary = Config.AllowSecondary, AntiFall = Config.AntiFall,
+			}
+			writefile(SAVE_FILE, HttpService:JSONEncode(fullPayload))
+		end
+	end)
+	setStatus("บันทึกฟังก์ชันทั้งหมดแล้ว (Manual Save)")
+end
+
+local function resetAllSettings()
+	local d = defaultSettings()
+	State.Enabled = d.Enabled; State.AutoFruit = d.AutoFruit; State.AutoQuest = d.AutoQuest
+	State.AutoFarm = d.AutoFarm; State.WaterWalk = d.WaterWalk; State.AutoSaber = d.AutoSaber
+	State.AutoCandy = false; State.AutoChest = false; State.AutoAccessory = false; State.AccessoryChoice = ""
+	State.BringFruit = false; State.NoCooldown = false; State.AutoSkill = false
+	State.SkillKeys = { Z = true, X = true, C = true, V = true, F = false }
+	State.AutoBuso = d.AutoBuso; State.AutoExp = d.AutoExp; State.AutoStat = false; State.StatChoice = "Melee"
+	State.SelectedTool = d.SelectedTool; State.SelectedBoss = ""; State.BossFarmQuest = true
+	State.AutoGunFire = false; State.GunChoice = "Cannon"; State.FightStyleChoice = "Electric"
+	State.SwordChoice = "Bisento"; State.AbilityChoice = "Buso"; State.FruitStockChoice = "Light-Light"
+	State.PvPHunt = false; State.ESP = false; State.AimLock = false; State.PvPSkillAim = true
+	State.PvPAutoEnable = true; State.SpeedRun = false; Config.Burst = d.Burst
+	Config.AttackHeight = d.AttackHeight; Config.AntiFall = d.AntiFall
+	setStatus("รีเซ็ตฟังก์ชันทั้งหมดแล้ว")
+end
+
+local FIGHT_STYLES = { "Electric", "Black Leg", "Water Kung Fu" }
+local SWORDS = { "Iron Mace", "Bisento", "Dual-Headed Blade", "Cutlass", "Katana" }
+local GUNS = { "Cannon", "Refined Slingshot" }
+local ABILITIES = { "Geppo", "Buso" }
+local STOCK_FRUITS = { "Light-Light", "Flame-Flame", "Ice-Ice", "Magma-Magma", "Dark-Dark", "Rubber-Rubber", "Bomb-Bomb", "Smoke-Smoke", "Spike-Spike", "Chop-Chop", "Spring-Spring", "Falcon-Falcon" }
+
+local function buyFightStyle(name: string): boolean
+	local ev: any = Remotes and Remotes:FindFirstChild("FightStyleRequest")
+	return ev and ev:IsA("RemoteFunction") and pcall(function() return ev:InvokeServer("Buy", name) end) or false
+end
+local function buySword(name: string): boolean
+	local ev: any = Remotes and Remotes:FindFirstChild("SwordDealerRequest")
+	return ev and ev:IsA("RemoteFunction") and pcall(function() return ev:InvokeServer("Buy", name) end) or false
+end
+local function buyGun(name: string): boolean
+	local ev: any = Remotes and Remotes:FindFirstChild("GunDealerRequest")
+	return ev and ev:IsA("RemoteFunction") and pcall(function() return ev:InvokeServer("Buy", name) end) or false
+end
+local function buyAbility(name: string): boolean
+	local ev: any = Remotes and Remotes:FindFirstChild("AbilityTeacherRequest")
+	return ev and ev:IsA("RemoteFunction") and pcall(function() return ev:InvokeServer("Buy", name) end) or false
+end
+local function buyFruitStock(fruitName: string): boolean
+	local ev: any = Remotes and Remotes:FindFirstChild("FruitStockRequest")
+	return ev and ev:IsA("RemoteFunction") and pcall(function() return ev:InvokeServer("BuyBeli", { Fruit = fruitName }) end) or false
+end
+
+local function allBossList(): { Mob }
+	local out: { Mob } = {}; local seen: { [string]: boolean } = {}
+	for _, isl in ipairs(Islands) do
+		for _, m in ipairs(isl.Mobs) do
+			if m.Boss and not seen[m.Name] then seen[m.Name] = true; table.insert(out, m) end
+		end
+	end
+	table.sort(out, function(a, b) return a.Level < b.Level end)
+	return out
+end
+local function findBossByName(name: string): (Mob?, Island?)
+	for _, isl in ipairs(Islands) do
+		for _, m in ipairs(isl.Mobs) do
+			if m.Boss and m.Name == name then return m, isl end
+		end
+	end
+	return nil, nil
+end
+
+local function getToolMastery(tool: Tool?): number
+	if not tool then return 9999 end
+	for _, attr in ipairs({ "Mastery", "Level", "Rank", "Exp" }) do
+		local v = tool:GetAttribute(attr)
+		if typeof(v) == "number" then return v end
+	end
+	local lvObj = tool:FindFirstChild("Level") or tool:FindFirstChild("Mastery")
+	if lvObj and lvObj:IsA("ValueBase") and typeof((lvObj :: any).Value) == "number" then return (lvObj :: any).Value end
+	return 9999
+end
+local function isSkillUnlocked(tool: Tool?, key: string): boolean
+	if not tool then return true end
+	local req = State.SkillMasteryReq[key] or 1
+	local cur = getToolMastery(tool)
+	return cur == 9999 or cur >= req
 end
 
 local connections: { RBXScriptConnection } = {}
@@ -700,9 +839,14 @@ local function collectFruit(fruit: Tool)
 			end
 			if bring and handle.Parent then
 				pcall(function()
+					handle.Anchored = false
 					handle.CanCollide = false
 					handle.AssemblyLinearVelocity = Vector3.zero
-					handle.CFrame = hrp.CFrame
+					handle.CFrame = hrp.CFrame * CFrame.new(0, 0.5, -1.5)
+					if fruit:IsA("Tool") and fruit.Parent == workspace then
+						local _, _, hum = getChar()
+						if hum then selfEquip = true; hum:EquipTool(fruit); selfEquip = false end
+					end
 				end)
 			end
 			pcall(function()
@@ -1465,6 +1609,42 @@ task.spawn(function()
 end)
 table.insert(connections, Players.PlayerRemoving:Connect(function(p) espRemove(p) end))
 
+
+local function nearestPvPPlayerPart(): BasePart?
+	local _, myHrp = getChar()
+	if not myHrp then return nil end
+	local best: BasePart? = nil; local bestD = math.huge
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and validPlayerTarget(p) then
+			local ch = p.Character
+			local part = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Head")) :: BasePart?
+			if part then
+				local d = (part.Position - myHrp.Position).Magnitude
+				if d <= Config.AimRange and d < bestD then bestD = d; best = part end
+			end
+		end
+	end
+	return best
+end
+
+table.insert(connections, UserInputService.InputBegan:Connect(function(input, gp)
+	if gp or not alive then return end
+	local k = SKILL_KEYS[input.KeyCode]
+	if k and State.PvPSkillAim then
+		local tgt = nearestPvPPlayerPart()
+		if tgt then
+			if State.PvPAutoEnable then
+				pcall(function()
+					local pv = Remotes and Remotes:FindFirstChild("PvPRequest")
+					if pv and pv:IsA("RemoteEvent") then pv:FireServer("Enable") end
+				end)
+			end
+			autoAimPart = tgt; castSkill(k, tgt.Position)
+			task.delay(0.15, function() if autoAimPart == tgt then autoAimPart = nil end end)
+		end
+	end
+end))
+
 -- ล็อคเป้า (กล้อง + เมาส์สำหรับสกิล)
 local aimPartCache: BasePart? = nil
 local autoAimPart: BasePart? = nil -- ตอนออโต้สกิล: ให้เมาส์ชี้ไปที่มอน
@@ -1625,6 +1805,106 @@ local function castSkill(key: string, aimAt: Vector3?)
 	end)
 end
 
+-- ตรวจจับ Remote สกิล + ค่าสถานะคูลดาวน์/พลังงานของ Tool และตัวละคร
+local function detectSkillRemote(ch: Model?): (RemoteEvent?, Tool?, string)
+	if not ch then return nil, nil, "NO_CHAR" end
+	local candidates: { { tool: Tool, rem: RemoteEvent, score: number } } = {}
+	for _, item in ipairs(ch:GetChildren()) do
+		if item:IsA("Tool") and item:GetAttribute("ToolCategory") ~= "Accessory" then
+			local score = 0
+			local exact = item:FindFirstChild("Remote")
+			if exact and exact:IsA("RemoteEvent") then
+				score += 100
+				if item.Name:find("-", 1, true) then score += 20 end
+				table.insert(candidates, { tool = item, rem = exact, score = score })
+			elseif State.SkillAutoDetectRemote then
+				for _, d in ipairs(item:GetDescendants()) do
+					if d:IsA("RemoteEvent") then
+						local ln = d.Name:lower()
+						local s = 10
+						if ln:find("skill", 1, true) or ln:find("remote", 1, true) or ln:find("cast", 1, true) then s += 30 end
+						table.insert(candidates, { tool = item, rem = d, score = s })
+					end
+				end
+			end
+		end
+	end
+	table.sort(candidates, function(a, b) return a.score > b.score end)
+	if candidates[1] then
+		local c = candidates[1]
+		return c.rem, c.tool, (c.rem.Name == "Remote" and "TOOL_REMOTE" or "AUTO_" .. c.rem.Name)
+	end
+	if skillRemote and skillRemote:IsA("RemoteEvent") then
+		return skillRemote, nil, "HOOKED_REMOTE"
+	end
+	return nil, nil, "NONE"
+end
+
+local function isToolSkillReady(tool: Tool?, key: string): boolean
+	if not tool then return true end
+	for _, attr in ipairs({ "SkillBusy", "UsingSkill", "Cooldown_" .. key, key .. "_Cooldown", "OnCooldown" }) do
+		local v = tool:GetAttribute(attr)
+		if v == true or (typeof(v) == "number" and v > 0) then
+			if Config.SkillZeroCooldown then
+				pcall(function() tool:SetAttribute(attr, false) end)
+			else
+				return false
+			end
+		end
+	end
+	local cdFolder = tool:FindFirstChild("Cooldowns") or tool:FindFirstChild("Cooldown")
+	if cdFolder then
+		local valObj = cdFolder:FindFirstChild(key)
+		if valObj and valObj:IsA("ValueBase") and tonumber(tostring((valObj :: any).Value)) and tonumber(tostring((valObj :: any).Value)) > 0 then
+			return Config.SkillZeroCooldown
+		end
+	end
+	return true
+end
+
+local function findNearestSkillEnemy(origin: Vector3, maxRange: number): (Model?, BasePart?, number?)
+	if not Enemies then return nil, nil, nil end
+	local bestM: Model? = nil
+	local bestP: BasePart? = nil
+	local bestD = maxRange
+	for _, e in ipairs(Enemies:GetChildren()) do
+		if e:IsA("Model") and e ~= LocalPlayer.Character then
+			local hum = e:FindFirstChildOfClass("Humanoid")
+			local root = (e:FindFirstChild("HumanoidRootPart") or e:FindFirstChild("Head")) :: BasePart?
+			if hum and hum.Health > 0 and root and root:IsA("BasePart") then
+				local d = (root.Position - origin).Magnitude
+				if d <= bestD then
+					bestD = d
+					bestM = e
+					bestP = root
+				end
+			end
+		end
+	end
+	return bestM, bestP, bestD
+end
+
+local function fireSkillExact(rm: RemoteEvent, key: string, origin: Vector3, targetPos: Vector3)
+	local st: any = skillState or (Remotes and Remotes:FindFirstChild("SkillState"))
+	local delta = targetPos - origin
+	local dir = delta.Magnitude > 0.001 and delta.Unit or Vector3.new(0, 0, -1)
+	local dur = Config.SkillKeepGameDuration and (skillDur[key] or 0.25) or (Config.SkillZeroCooldown and 0 or Config.SkillDuration)
+	pcall(function()
+		if st then st:FireServer("HoldStart", key, 0) end
+		rm:FireServer(key, true, dir, origin)
+		if st then st:FireServer("ActionStart", key, dur) end
+		local updates = math.clamp(math.floor(Config.SkillUpdatesPerCast), 0, 10)
+		for _ = 1, updates do
+			rm:FireServer(key, "update", dir)
+		end
+		rm:FireServer(key, false, dir, origin)
+		if st then
+			st:FireServer("HoldEnd", key, 0)
+			st:FireServer("ActionEnd", key, 0)
+		end
+	end)
+end
+
 -- กดปุ่มสกิลจริง (เกมจะส่ง remote เองให้ครบถูกต้อง) ผ่าน VirtualInputManager
 local VIM: any = nil
 pcall(function() VIM = game:GetService("VirtualInputManager") end)
@@ -1656,22 +1936,41 @@ task.spawn(function()
 			end
 		end
 		if State.AutoSkill and State.Enabled then
-			local enemy = currentEnemy
-			local er = enemy and enemy.Parent and enemy:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local _, myHrp = getChar()
-			if er and myHrp and (er.Position - myHrp.Position).Magnitude < 60 then
-				local keys: { string } = {}
-				for _, k in ipairs(SKILL_ORDER) do
-					if State.SkillKeys[k] then table.insert(keys, k) end
+			local ch, myHrp = getChar()
+			if ch and myHrp then
+				local enemy = currentEnemy
+				local er = enemy and enemy.Parent and (enemy:FindFirstChild("HumanoidRootPart") or enemy:FindFirstChild("Head")) :: BasePart?
+				local dist = er and (er.Position - myHrp.Position).Magnitude or math.huge
+				if not er or dist > Config.SkillRange then
+					enemy, er, dist = findNearestSkillEnemy(myHrp.Position, Config.SkillRange)
 				end
-				if #keys > 0 then
-					idx = idx % #keys + 1
-					local k = keys[idx]
-					autoAimPart = er
-					if State.NoCooldown then castSkill(k, er.Position) end
-					pressKey(k)
-					autoAimPart = nil
-					waitT = math.max(waitT, Config.AutoSkillInterval)
+				if enemy and er and dist <= Config.SkillRange then
+					local rm, activeTool, modeTag = detectSkillRemote(ch)
+					State.SkillDetectedMode = modeTag
+					local keys: { string } = {}
+					for _, k in ipairs(SKILL_ORDER) do
+						if State.SkillKeys[k] and isSkillUnlocked(activeTool, k) and isToolSkillReady(activeTool, k) then
+							table.insert(keys, k)
+						end
+					end
+					if #keys > 0 then
+						idx = idx % #keys + 1
+						local k = keys[idx]
+						autoAimPart = er
+						if State.SkillUseExactPacket and rm then
+							fireSkillExact(rm, k, myHrp.Position, er.Position)
+							State.SkillFirstCastDone[k] = true
+						elseif not State.SkillFirstCastDone[k] then
+							pressKey(k)
+							State.SkillFirstCastDone[k] = true
+						elseif State.NoCooldown then
+							castSkill(k, er.Position)
+						else
+							pressKey(k)
+						end
+						autoAimPart = nil
+						waitT = math.max(waitT, Config.AutoSkillInterval)
+					end
 				end
 			end
 		end
@@ -1872,9 +2171,10 @@ local function priorityLoop()
 						boss = findAliveEnemy(Config.SaberBossName)
 					end
 					if boss then
-						setEnemyRef(boss)
-						setStatus("Auto Saber: ตี " .. Config.SaberBossName)
-						return
+						if saberDoorOpen() == false then
+							setEnemyRef(nil); setStatus("Auto Saber: ประตูยังไม่ล่องหน ไม่ตีบอส"); return
+						end
+						setEnemyRef(boss); setStatus("Auto Saber: ตี " .. Config.SaberBossName); return
 					end
 					setStatus("Auto Saber: บอสยังไม่เกิด")
 				end
@@ -1905,10 +2205,20 @@ local function priorityLoop()
 					return
 				end
 
+				if State.SelectedBoss ~= "" then
+					local bMob, bIsl = findBossByName(State.SelectedBoss)
+					if bMob and bIsl then
+						State.Target = bMob; State.TargetIsland = bIsl
+						if State.BossFarmQuest then ensureQuestForTarget(bMob, bIsl) end
+						local bModel = findAliveEnemy(bMob.Name)
+						if bModel then setEnemyRef(bModel); setStatus("Select Boss: ตี " .. bMob.Name)
+						else setEnemyRef(nil); pcall(function() LocalPlayer:RequestStreamAroundAsync(bMob.Spawn, 3) end); hrp.CFrame = CFrame.new(bMob.Spawn + Vector3.new(0, 20, 0)); setStatus("Select Boss: รอ " .. bMob.Name .. " เกิด...") end
+						return
+					end
+				end
+
 				if not State.AutoFarm then
-					setEnemyRef(nil)
-					setStatus("เปิดระบบหลัก (ปิดฟามเลเวล)")
-					return
+					setEnemyRef(nil); setStatus("เปิดระบบหลัก (ปิดฟามเลเวล)"); return
 				end
 
 				local mob, isl, mode = pickTarget()
@@ -2010,6 +2320,34 @@ local function heldAttackTool(ch: Model): (Tool?, RemoteEvent?)
 	return nil, nil
 end
 
+
+task.spawn(function()
+	while alive do
+		if State.AutoGunFire and State.Enabled then
+			pcall(function()
+				local ch, hrp = getChar()
+				if not ch or not hrp then return end
+				local aimPos = hrp.Position + hrp.CFrame.LookVector * 30
+				local enemy = currentEnemy
+				if enemy and enemy.Parent then
+					local er = enemy:FindFirstChild("HumanoidRootPart")
+					if er and er:IsA("BasePart") then aimPos = er.Position end
+				end
+				local gunName = State.GunChoice ~= "" and State.GunChoice or "Cannon"
+				local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+				local tool = ch:FindFirstChild(gunName) or (bp and bp:FindFirstChild(gunName))
+				if tool and tool:IsA("Tool") then
+					local rem = tool:FindFirstChild("Remote")
+					if rem and rem:IsA("RemoteEvent") then
+						if gunName == "Refined Slingshot" then rem:FireServer("Z", false, aimPos) else rem:FireServer("Fire", aimPos) end
+					end
+				end
+			end)
+		end
+		task.wait(0.35)
+	end
+end)
+
 local function attackLoop()
 	local lastEquip = 0
 	local lastFire = 0
@@ -2078,27 +2416,49 @@ local function accessoryTools(): { Tool }
 	return out
 end
 
+local function allOwnedAccessoryNames(): { string }
+	local out: { string } = {}; local seen: { [string]: boolean } = {}
+	for _, h in ipairs({ LocalPlayer:FindFirstChildOfClass("Backpack"), LocalPlayer.Character }) do
+		if h then
+			for _, t in ipairs(h:GetChildren()) do
+				if t:IsA("Tool") and not seen[t.Name] and (t:GetAttribute("ToolCategory") == "Accessory" or t:FindFirstChild("Remote") ~= nil) then
+					seen[t.Name] = true; table.insert(out, t.Name)
+				end
+			end
+		end
+	end
+	return out
+end
+
+local function activateAccessoryRemote(name: string): boolean
+	for _, h in ipairs({ LocalPlayer.Character, LocalPlayer:FindFirstChildOfClass("Backpack") }) do
+		if h then
+			local tool = h:FindFirstChild(name)
+			if tool and tool:IsA("Tool") then
+				local rem = tool:FindFirstChild("Remote")
+				if rem and rem:IsA("RemoteEvent") then
+					if pcall(function() rem:FireServer() end) then return true end
+				end
+				local ch, _, hum = getChar()
+				if ch and hum then
+					selfEquip = true; pcall(function() hum:EquipTool(tool) end); task.wait(0.2)
+					rem = tool:FindFirstChild("Remote")
+					if rem and rem:IsA("RemoteEvent") then pcall(function() rem:FireServer() end) else pcall(function() tool:Activate() end) end
+					selfEquip = false; return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 task.spawn(function()
 	while alive do
 		if State.AutoAccessory and State.Enabled then
 			pcall(function()
-				local ch, _, hum = getChar()
-				if not ch or not hum then return end
-				local cur = LocalPlayer:FindFirstChild("CurrentAccessory", true)
-				local worn = (cur and cur:IsA("StringValue")) and (cur :: StringValue).Value or ""
-				local pick: Tool? = nil
-				for _, t in ipairs(accessoryTools()) do
-					if State.AccessoryChoice == "" or t.Name == State.AccessoryChoice then pick = t break end
-				end
-				if pick and worn ~= pick.Name then
-					selfEquip = true
-					hum:EquipTool(pick)
-					task.wait(0.25)
-					pcall(function() (pick :: Tool):Activate() end)
-					task.wait(0.4)
-					hum:UnequipTools()
-					selfEquip = false
-				end
+				local names = allOwnedAccessoryNames()
+				local targetName = State.AccessoryChoice ~= "" and State.AccessoryChoice or names[1]
+				if targetName then activateAccessoryRemote(targetName) end
 			end)
 			selfEquip = false
 		end
@@ -2244,6 +2604,7 @@ local function busoAfterSpawn()
 	if alive and State.AutoBuso then fireBuso() end
 end
 table.insert(connections, LocalPlayer.CharacterAdded:Connect(function()
+	table.clear(State.SkillFirstCastDone)
 	task.spawn(busoAfterSpawn)
 end))
 if State.AutoBuso and LocalPlayer.Character then
@@ -3011,7 +3372,6 @@ local function addToggle(parent: Instance, label: string, get: () -> boolean, se
 	b.Activated:Connect(function()
 		set(not get())
 		render(true)
-		saveSettings()
 	end)
 	bounceify(b)
 	table.insert(toggleRenderers, function() render(false) end)
@@ -3114,7 +3474,7 @@ local function addSlider(parent: Instance, lo: number, hi: number, get: () -> nu
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 			dragging = false
 			tween(knob, 0.35, { Size = UDim2.fromOffset(18, 18) }, Enum.EasingStyle.Elastic)
-			if onDone then onDone() else saveSettings() end
+			if onDone then onDone() end
 		end
 	end))
 	render()
@@ -3336,6 +3696,13 @@ do
 	end)
 	addToggle(s1, "Auto Candy (ฟามมอนทุกตัวที่เกิด)", function() return State.AutoCandy end, function(v) State.AutoCandy = v end)
 	addToggle(s1, "ตีมอนใกล้ๆ ตอนรอมอนหลักเกิด", function() return Config.AllowSecondary end, function(v) Config.AllowSecondary = v end)
+	addDropdown(s1, "Select Boss (เลือกบอส)", function()
+		local names = { "" }
+		for _, b in ipairs(allBossList()) do table.insert(names, b.Name) end
+		return names
+	end, function() return State.SelectedBoss end, function(v) State.SelectedBoss = v end, function(v) return v == "" and "ปิด (ฟามปกติ)" or v end)
+	addToggle(s1, "รับเควสตอนฟามบอสที่เลือก", function() return State.BossFarmQuest end, function(v) State.BossFarmQuest = v end)
+	addToggle(s1, "Auto Gun Fire (ยิงปืนออโต้)", function() return State.AutoGunFire end, function(v) State.AutoGunFire = v end)
 
 	local s2 = addSection(farmPage, "⚔ การโจมตี", true)
 	do
@@ -3344,7 +3711,6 @@ do
 		addButton(s2, label(), function(b)
 			Config.Burst = Config.Burst % #names + 1
 			b.Text = label()
-			saveSettings()
 		end)
 	end
 	addDropdown(s2, "อาวุธฟาม (เลือก)", function()
@@ -3383,6 +3749,13 @@ do
 	addToggle(s4, "ใช้สกิลออโต้ตอนฟาม (กดสกิลเองก่อน 1 รอบ)", function() return State.AutoSkill end, function(v) State.AutoSkill = v end)
 	addToggle(s4, "ใช้เวลาสกิลเดิมของเกม (ถ้า 0 ไม่ได้ผล)", function() return Config.SkillKeepGameDuration end, function(v) Config.SkillKeepGameDuration = v end)
 	addChips(s4, "เลือกสกิลที่ใช้ออโต้ (กดเพื่อเปิด/ปิดแต่ละปุ่ม)", { "Z", "X", "C", "V", "F" }, function(k) return State.SkillKeys[k] == true end, function(k, v) State.SkillKeys[k] = v end)
+	addToggle(s4, "ยิงแพ็กเก็ตสกิลตรง (SkillState + Tool.Remote)", function() return State.SkillUseExactPacket end, function(v) State.SkillUseExactPacket = v end)
+	addToggle(s4, "ตรวจจับ Remote สกิลอัตโนมัติ (Auto Detect)", function() return State.SkillAutoDetectRemote end, function(v) State.SkillAutoDetectRemote = v end)
+	addToggle(s4, "โหมด Zero Cooldown / ล้างสถานะคูลดาวน์", function() return Config.SkillZeroCooldown end, function(v) Config.SkillZeroCooldown = v end)
+	addSlider(s4, 10, 250, function() return Config.SkillRange end, function(v) Config.SkillRange = v end,
+		function(v) return ("ระยะตรวจจับสกิลฟาม: %.0f studs"):format(v) end)
+	addSlider(s4, 0, 8, function() return Config.SkillUpdatesPerCast end, function(v) Config.SkillUpdatesPerCast = math.floor(v + 0.5) end,
+		function(v) return ("จำนวน update ต่อรอบยิง: %d"):format(math.floor(v + 0.5)) end)
 
 	local s5 = addSection(farmPage, "🛡 ตัวช่วยฟาร์ม", true)
 	addToggle(s5, "Auto Buso (เปิดตอนรัน / เกิดใหม่)", function() return State.AutoBuso end, function(v)
@@ -3429,6 +3802,17 @@ do
 	addButton(r2, "ซื้อฮาคิสังเกต (Ken)", function(b)
 		flashButton(b, "ซื้อฮาคิสังเกต (Ken)", kenBuy())
 	end)
+	local r3 = addSection(shopPage, "⚔ ซื้อหมัด / ดาบ / ปืน / ฮาคิ / ผลสต็อก", true)
+	addDropdown(r3, "เลือกหมัด", function() return FIGHT_STYLES end, function() return State.FightStyleChoice end, function(v) State.FightStyleChoice = v end)
+	addButton(r3, "ซื้อหมัดที่เลือก", function(b) flashButton(b, "ซื้อหมัดที่เลือก", buyFightStyle(State.FightStyleChoice)) end)
+	addDropdown(r3, "เลือกดาบ", function() return SWORDS end, function() return State.SwordChoice end, function(v) State.SwordChoice = v end)
+	addButton(r3, "ซื้อดาบที่เลือก", function(b) flashButton(b, "ซื้อดาบที่เลือก", buySword(State.SwordChoice)) end)
+	addDropdown(r3, "เลือกปืน", function() return GUNS end, function() return State.GunChoice end, function(v) State.GunChoice = v end)
+	addButton(r3, "ซื้อปืนที่เลือก", function(b) flashButton(b, "ซื้อปืนที่เลือก", buyGun(State.GunChoice)) end)
+	addDropdown(r3, "เลือกสกิล/ฮาคิ", function() return ABILITIES end, function() return State.AbilityChoice end, function(v) State.AbilityChoice = v end)
+	addButton(r3, "ซื้อ Geppo / Buso", function(b) flashButton(b, "ซื้อ Geppo / Buso", buyAbility(State.AbilityChoice)) end)
+	addDropdown(r3, "ผลไม้ในร้านสต็อก", function() return STOCK_FRUITS end, function() return State.FruitStockChoice end, function(v) State.FruitStockChoice = v end)
+	addButton(r3, "ซื้อผลสต็อก (Beli)", function(b) flashButton(b, "ซื้อผลสต็อก (Beli)", buyFruitStock(State.FruitStockChoice)) end)
 end
 
 --------------------------------------------------------------------
@@ -3440,6 +3824,8 @@ do
 	addToggle(p1, "ESP ผู้เล่น (แดง=เปิด PvP เขียว=ปลอดภัย + เลเวล)", function() return State.ESP end, function(v) State.ESP = v end)
 	local p2 = addSection(pvpPage, "🎯 Aimbot", true)
 	addToggle(p2, "ล็อคเป้า Aimbot (คนใกล้สุดในระยะ)", function() return State.AimLock end, function(v) State.AimLock = v end)
+	addToggle(p2, "เล็งสกิล PvP ใส่คนใกล้สุด (CFrame)", function() return State.PvPSkillAim end, function(v) State.PvPSkillAim = v end)
+	addToggle(p2, "เปิด PvP อัตโนมัติตอนกดสกิล", function() return State.PvPAutoEnable end, function(v) State.PvPAutoEnable = v end)
 	addNumberBox(p2, "ระยะ Aimbot (พิมพ์เลข studs)", function() return Config.AimRange end, function(v) Config.AimRange = math.clamp(v, 5, 5000) end)
 	local p3 = addSection(pvpPage, "💨 วิ่งไว", true)
 	addToggle(p3, "วิ่งไว", function() return State.SpeedRun end, function(v) State.SpeedRun = v end)
@@ -3507,6 +3893,11 @@ end
 -- หน้า ระบบ: ลดแลค / เครื่องมือ dump
 --------------------------------------------------------------------
 do
+	local y0 = addSection(sysPage, "💾 บันทึก / รีเซ็ต (Manual)", true)
+	addButtonRow(y0, {
+		{ Text = "💾 Save ฟังก์ชันทั้งหมด", Cb = function() saveAllSettings() end },
+		{ Text = "♻ รีเซ็ตฟังก์ชันทั้งหมด", Cb = function() resetAllSettings(); for _, r in ipairs(toggleRenderers) do r() end end },
+	})
 	local y1 = addSection(sysPage, "🚀 ลดแลค", true)
 	addButton(y1, "Boot Ultra FPS (ภาพกาก ขาวดำ ลดแลคสุด)", function(b)
 		applyUltraFps()
