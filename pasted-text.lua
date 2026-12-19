@@ -6,7 +6,7 @@ end
 -- =====================================================================
 -- ตัวแปรที่แก้ง่าย (แก้ตรงนี้ที่เดียว)
 -- =====================================================================
-local USER_BG_URL = ""   -- ลิงก์รูปพื้นหลังแบบตรงๆ (.png/.jpg) ถ้าใส่ จะใช้ก่อน
+local USER_BG_URL = "https://i.postimg.cc/nhLzvzQJ/Screenshot-20261219-131743.jpg"   -- ลิงก์รูปพื้นหลังแบบตรงๆ (.png/.jpg) ถ้าใส่ จะใช้ก่อน
 local USER_BG_B64 = ""   -- หรือวาง base64 ของรูปตรงนี้ (จะมี data:image/...;base64, นำหน้าหรือขึ้นบรรทัดใหม่ก็ได้)
 -- ถ้าเว้นว่างทั้งสองอย่าง จะใช้รูปเริ่มต้นที่ฝังไว้
 local UI_FALLBACK_TRANSPARENCY = 0.25 -- ตอนไม่มีรูป: พื้นหลังดำ/เทา โปร่งใส 0-1 (0.25 = เห็นพื้นหลังเกมนิดๆ)
@@ -57,14 +57,14 @@ local Config = {
 	ExpBuyInterval = 0.3,
 
 	AttackHeight = 8,
-	MinAttackHeight = -10,
-	MaxAttackHeight = 20,
+	MinAttackHeight = -20,
+	MaxAttackHeight = 100,
 	BehindDist = 4,          -- ลอยอยู่ข้างหลังมอนกี่ studs (ติดลบ = ข้างหน้า)
 	MinBehind = -20,
 	MaxBehind = 20,
 	FaceFlat = true,         -- หันหน้าเข้าหามอนแนวนอนเสมอ (ตัวไม่เอียง)
-	SkillSpamInterval = 0.02,
-	SkillHold = 0.04,            -- ออโต้สกิล: กดปุ่มค้างกี่วินาที (ปุ่มจริงผ่าน VirtualInputManager)
+	SkillSpamInterval = 0,
+	SkillHold = 0,            -- ออโต้สกิล: กดปุ่มค้างกี่วินาที (ปุ่มจริงผ่าน VirtualInputManager)
 	AutoSkillInterval = 0.08,    -- ออโต้สกิล: เว้นกี่วินาทีต่อสกิล
 	SaberBackOff = 3,            -- รองหยดน้ำ: ถอยตัวห่างจุดหยดกี่ studs (ให้แก้วที่ถืออยู่ใต้หยดพอดี)
 	TpHeight = 300,              -- วาปเกาะ: ลอยสูงจากเกาะกี่ studs แล้วตกลงมา
@@ -3954,6 +3954,9 @@ local function setMain(v: boolean)
 		setStatus("ปิดอยู่")
 		State.HoldPosition = nil
 		anchorPart.Parent = nil
+		setEnemyRef(nil)
+	else
+		setStatus("กำลังทำงาน")
 	end
 end
 
