@@ -4594,7 +4594,6 @@ local function makeDraggable(handle: GuiObject, target: GuiObject, onClick: (() 
 end
 makeDraggable(dragZone, frame)
 makeDraggable(miniBtn, miniBtn, function() setWindowVisible(not winOpen) end)
-makeDraggable(quickBar, quickBar)
 
 -- เปิดหน้าต่างครั้งแรกให้เด้งเข้ามา
 if Theme.Anim then
