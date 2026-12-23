@@ -58,8 +58,7 @@ local Config = {
 	SkillRange = 200,            -- ออโต้สกิล: ระยะเป้าหมาย (studs)
 	SkillRecast = 0,           -- ออโต้สกิล: เว้นกี่วินาทีก่อนยิงสกิลเดิมซ้ำ (ตอนไม่เปิด No Cooldown)
 	NoCdRepeat = 1,              -- No Cooldown: ยิงสกิลซ้ำเพิ่มกี่รอบหลังเรากดสกิล
-	DashInterval = 0,         -- ปุ่ม Dash บนจอ: กดค้างแล้วยิงถี่แค่ไหน
-	DashUseClick = true,         -- Dash: คลิกปุ่ม Dodge ของเกมด้วย (นอกจากกดปุ่ม Q)
+	NoCdStream = 1.0,            -- No Cooldown (แบบคลิป): รัว update ต่อเนื่องกี่วินาทีหลังกดสกิล
 	SkillHold = 0,            -- ออโต้สกิล: กดปุ่มค้างกี่วินาที (ปุ่มจริงผ่าน VirtualInputManager)
 	AutoSkillInterval = 0,    -- ออโต้สกิล: เว้นกี่วินาทีต่อสกิล
 	SaberBackOff = 3,            -- รองหยดน้ำ: ถอยตัวห่างจุดหยดกี่ studs (ให้แก้วที่ถืออยู่ใต้หยดพอดี)
@@ -311,7 +310,9 @@ local State = {
 	BossQuestNow = false,
 	AutoTeam = true,
 	TeamChoice = "Pirates",
-	DashButton = true,
+	HideDodge = true,          -- ซ่อนปุ่ม Dodge ของเกม
+	KillFX = true,             -- ลบเอฟเฟกต์/เลขดาเมจที่ไม่สำคัญ
+	NoCdReplay = false,        -- No Cooldown เสริม: ยิงสกิลซ้ำทั้งชุด
 	AutoBFRandom = false,
 	AutoStat = false,
 	StatChoice = "Melee",
@@ -333,9 +334,9 @@ do
 	local BOOLS = { "Enabled", "AutoFruit", "AutoQuest", "AutoFarm", "WaterWalk", "AutoSaber", "AutoBuso", "AutoExp",
 		"AutoCandyFruit", "AutoCandy", "PvPHunt", "ESP", "AimLock", "SpeedRun", "BringFruit", "NoCooldown", "AutoAccessory",
 		"AutoChest", "AutoSkill", "AutoBFRandom", "AutoStat", "SkillAimPlayer", "SkillAllTools", "AutoBoss", "BossQuest",
-		"AutoTeam", "DashButton" }
+		"AutoTeam", "HideDodge", "KillFX", "NoCdReplay" }
 	local STRS = { "SelectedTool", "AccessoryChoice", "StatChoice", "BossSelect", "TeamChoice" }
-	local NUMS = { "Burst", "AttackHeight", "BehindDist", "AimRange", "RunSpeed", "TpHeight", "SkillRange" }
+	local NUMS = { "Burst", "AttackHeight", "BehindDist", "AimRange", "RunSpeed", "TpHeight", "SkillRange", "NoCdStream" }
 	local CBOOLS = { "AntiFall", "FaceFlat", "AllowSecondary", "SkillKeepGameDuration" }
 
 	X.FUNC_FILE = SAVE_DIR .. "/functions_" .. tostring(LocalPlayer.UserId) .. ".json"
@@ -1719,12 +1720,16 @@ pcall(function()
 							end
 							-- No Cooldown: หลังเรากดสกิล ให้ยิงสกิลเดิมซ้ำอีกรอบ (ตามที่เรากดจริง)
 							if a1 == "ActionStart" and State.NoCooldown then
-								task.spawn(function()
-									for _ = 1, Config.NoCdRepeat do
-										task.wait(0.1)
-										X.castHeld(k)
-									end
-								end)
+								local us = X.updateStream
+								if us then task.spawn(us, k) end
+								if State.NoCdReplay then
+									task.spawn(function()
+										for _ = 1, Config.NoCdRepeat do
+											task.wait(0.1)
+											X.castHeld(k)
+										end
+									end)
+								end
 							end
 						else
 							skillRemote = self
@@ -2663,8 +2668,41 @@ do
 	end))
 
 	--------------------------------------------------------------------
-	-- Dash (ปุ่มบนหน้าจอ กดค้างรัวๆ): กด Q + คลิกปุ่ม Dodge ของเกม
+	-- No Cooldown แบบคลิป / ซ่อนปุ่ม Dodge / ลบ FX
 	--------------------------------------------------------------------
+
+	-- No Cooldown (แบบเดียวกับในคลิป): พอเกมเริ่มสกิล (ActionStart) ก็ยิง Remote(key,"update",ทิศ) รัวทุกเฟรมต่อเนื่อง
+	-- ไม่ส่ง HoldStart/ActionStart ซ้ำ จึงไม่ชนกับสถานะสกิลของเกม (คลิปต้นแบบ: 1 ครั้ง = update ~50 ครั้งใน 1 วิ)
+	X.streaming = {} :: { [string]: boolean }
+	function X.updateStream(k: string)
+		if X.streaming[k] or not State.NoCooldown then return end
+		local ch = LocalPlayer.Character
+		local tool: Tool? = nil
+		if ch then
+			for _, t in ipairs(ch:GetChildren()) do
+				if isSkillTool(t) then tool = t :: Tool; break end
+			end
+		end
+		if tool and cat(tool) == "Gun" then return end
+		local rm: any = tool and tool:FindFirstChild("Remote") or skillRemote
+		if not (rm and rm.Parent) then return end
+		X.streaming[k] = true
+		task.spawn(function()
+			local t0 = os.clock()
+			while alive and State.NoCooldown and rm.Parent and os.clock() - t0 < (Config.NoCdStream or 1) do
+				local _, hrp = getChar()
+				if hrp then
+					local d = defaultAimPos() - hrp.Position
+					local dir = d.Magnitude > 0.01 and d.Unit or hrp.CFrame.LookVector
+					pcall(function() rm:FireServer(k, "update", dir) end)
+				end
+				RunService.Heartbeat:Wait()
+			end
+			X.streaming[k] = nil
+		end)
+	end
+
+	-- ซ่อนปุ่ม Dodge ของเกม (ContextActionGui)
 	function X.findDodgeButton(): GuiObject?
 		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 		local cag = pg and pg:FindFirstChild("ContextActionGui")
@@ -2676,97 +2714,95 @@ do
 		end
 		return nil
 	end
-
-	function X.dash()
-		pcall(function()
-			if VIMd then
-				VIMd:SendKeyEvent(true, Enum.KeyCode.Q, false, game)
-				VIMd:SendKeyEvent(false, Enum.KeyCode.Q, false, game)
-			end
-		end)
-		if Config.DashUseClick then
+	X.dodgeHidden = nil :: GuiObject?
+	task.spawn(function()
+		while alive do
 			pcall(function()
-				local btn: GuiObject? = X.dodgeBtn
+				local btn = X.dodgeBtn
 				if not (btn and btn.Parent) then
 					btn = X.findDodgeButton()
 					X.dodgeBtn = btn
 				end
-				if btn and VIMd and btn.Visible and btn.AbsoluteSize.X > 0 then
-					local c = btn.AbsolutePosition + btn.AbsoluteSize / 2
-					VIMd:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 0)
-					VIMd:SendMouseButtonEvent(c.X, c.Y, 0, false, game, 0)
+				if State.HideDodge then
+					if btn then
+						if btn.Visible then btn.Visible = false end
+						X.dodgeHidden = btn
+					end
+				elseif X.dodgeHidden then
+					X.dodgeHidden.Visible = true
+					X.dodgeHidden = nil
 				end
 			end)
+			task.wait(0.3)
+		end
+	end)
+
+	-- ลบเอฟเฟกต์ที่ไม่สำคัญ: ปิดตัวจัดการ event ของเอฟเฟกต์/เลขดาเมจ + ปิดพาร์ติเคิล/ไฟในแมพ (ไม่ใช่ปิดเรนเดอร์ทั้งหมด)
+	X.FX_REMOTES = { "FX", "ShowDamage", "ShowDamageDark", "ShowDamageCombat", "ShowDamage1", "ShowDamageCounter", "DamageCounter",
+		"BangExplosionFX", "PlayLevelFX", "TransformationFX", "CreateIce", "MovementsEffect", "ShanksPuzzleEffect" }
+	local fxMuted: { [any]: boolean } = {}
+	function X.muteFX(on: boolean)
+		if not (Remotes and getconnections) then return end
+		for _, nm in ipairs(X.FX_REMOTES) do
+			local ev = Remotes:FindFirstChild(nm)
+			if ev and ev:IsA("RemoteEvent") then
+				local ok, conns = pcall(getconnections, ev.OnClientEvent)
+				if ok and type(conns) == "table" then
+					for _, c in ipairs(conns) do
+						pcall(function()
+							if on then
+								c:Disable()
+								fxMuted[c] = true
+							elseif fxMuted[c] then
+								c:Enable()
+								fxMuted[c] = nil
+							end
+						end)
+					end
+				end
+			end
 		end
 	end
 
-	do
-		local dg = Instance.new("ScreenGui")
-		dg.Name = "KaimookDash"
-		dg.ResetOnSpawn = false
-		dg.DisplayOrder = 50
-		pcall(function() dg.Parent = (gethui and gethui()) or CoreGui end)
-		if not dg.Parent then dg.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-		X.dashGui = dg
-		local b = Instance.new("TextButton")
-		b.Name = "Dash"
-		b.Size = UDim2.fromOffset(60, 60)
-		b.Position = UDim2.new(0.2, 0, 0.62, 0)
-		b.BackgroundColor3 = Color3.fromRGB(255, 130, 195)
-		b.BackgroundTransparency = 0.12
-		b.Text = "💨\nDash"
-		b.Font = Enum.Font.GothamBold
-		b.TextSize = 12
-		b.TextColor3 = Color3.new(1, 1, 1)
-		b.AutoButtonColor = false
-		b.Parent = dg
-		local bc = Instance.new("UICorner")
-		bc.CornerRadius = UDim.new(1, 0)
-		bc.Parent = b
-		local bs = Instance.new("UIStroke")
-		bs.Color = Color3.new(1, 1, 1)
-		bs.Thickness = 2
-		bs.Parent = b
-
-		local pressing, dragMode = false, false
-		local startPos = Vector2.zero
-		local startUI = b.Position
-		local function isPtr(i: InputObject): boolean
-			return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1
-		end
-		table.insert(connections, b.InputBegan:Connect(function(i: InputObject)
-			if not isPtr(i) then return end
-			pressing = true
-			dragMode = false
-			startPos = Vector2.new(i.Position.X, i.Position.Y)
-			startUI = b.Position
-			task.spawn(function()
-				task.wait(0.1) -- รอดูว่าลากย้ายปุ่มหรือกดค้าง
-				while pressing and not dragMode and alive do
-					X.dash()
-					task.wait(Config.DashInterval)
-				end
-			end)
-		end))
-		table.insert(connections, UserInputService.InputChanged:Connect(function(i: InputObject)
-			if pressing and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
-				local d = Vector2.new(i.Position.X, i.Position.Y) - startPos
-				if d.Magnitude > 18 then dragMode = true end
-				if dragMode then
-					b.Position = UDim2.new(startUI.X.Scale, startUI.X.Offset + d.X, startUI.Y.Scale, startUI.Y.Offset + d.Y)
-				end
-			end
-		end))
-		table.insert(connections, UserInputService.InputEnded:Connect(function(i: InputObject)
-			if isPtr(i) then pressing = false end
-		end))
-		task.spawn(function()
-			while alive do
-				b.Visible = State.DashButton == true
-				task.wait(0.4)
-			end
+	local FX_CLASSES: { [string]: boolean } = {
+		ParticleEmitter = true, Trail = true, Beam = true, Fire = true, Smoke = true, Sparkles = true,
+		PointLight = true, SpotLight = true, SurfaceLight = true, Explosion = true,
+	}
+	local function killFxObj(d: Instance)
+		if not FX_CLASSES[d.ClassName] then return end
+		pcall(function()
+			if d.ClassName == "Explosion" then d:Destroy() else (d :: any).Enabled = false end
 		end)
 	end
+	table.insert(connections, workspace.DescendantAdded:Connect(function(d)
+		if State.KillFX then killFxObj(d) end
+	end))
+	task.spawn(function()
+		local was = false
+		local swept = false
+		while alive do
+			if State.KillFX then
+				pcall(X.muteFX, true) -- ทำซ้ำทุก 2 วิ เผื่อสคริปต์เกมต่อ event ใหม่ (เช่นหลังเกิดใหม่)
+				was = true
+				if not swept then
+					swept = true
+					task.spawn(function()
+						local n = 0
+						for _, d in ipairs(workspace:GetDescendants()) do
+							killFxObj(d)
+							n += 1
+							if n % 500 == 0 then task.wait() end
+						end
+					end)
+				end
+			elseif was then
+				pcall(X.muteFX, false)
+				was = false
+				swept = false
+			end
+			task.wait(2)
+		end
+	end)
 
 	--------------------------------------------------------------------
 	-- ร้านค้า (รีโมทเดียวกัน เปลี่ยนแค่ชื่อ) / บอส / ทีม
@@ -3674,8 +3710,12 @@ local function addSection(page: Instance, titleText: string, open: boolean): Fra
 end
 
 local function addToggle(parent: Instance, label: string, get: () -> boolean, set: (boolean) -> ())
+	-- "ชื่อ (คำอธิบาย)" -> ชื่อตัวใหญ่ + คำอธิบายตัวเล็กสีจางอยู่บรรทัดล่าง
+	local mainText, subText = label:match("^(.-)%s*%((.+)%)%s*$")
+	if not mainText or mainText == "" then mainText, subText = label, nil end
 	local b = make("TextButton", {
-		Size = UDim2.new(1, -4, 0, 38), BorderSizePixel = 0, LayoutOrder = nextOrder(), ZIndex = 5, AutoButtonColor = false, Text = "",
+		Size = UDim2.new(1, -4, 0, subText and 52 or 38), BorderSizePixel = 0, LayoutOrder = nextOrder(), ZIndex = 5, AutoButtonColor = false, Text = "",
+		ClipsDescendants = true,
 	}, parent)
 	local c = make("UICorner", {}, b)
 	onTheme(function()
@@ -3684,9 +3724,17 @@ local function addToggle(parent: Instance, label: string, get: () -> boolean, se
 		c.CornerRadius = cornerR()
 	end)
 	styledLabel(b, {
-		Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -70, 1, 0), Text = label, Font = Enum.Font.GothamMedium, TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
+		Position = UDim2.fromOffset(12, subText and 5 or 0), Size = UDim2.new(1, -70, 0, subText and 20 or 38), Text = mainText, Font = Enum.Font.GothamBold, TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd,
 	})
+	if subText then
+		local sl = make("TextLabel", {
+			Position = UDim2.fromOffset(12, 26), Size = UDim2.new(1, -70, 0, 24), BackgroundTransparency = 1, Text = subText, Font = Enum.Font.Gotham,
+			TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true,
+			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = 0.3, ZIndex = 6,
+		}, b)
+		onTheme(function() sl.TextColor3 = textColor() end)
+	end
 	local pill = make("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(42, 22), BorderSizePixel = 0, ZIndex = 6,
 	}, b)
@@ -3917,7 +3965,12 @@ local function addDropdown(parent: Instance, label: string, getOptions: () -> { 
 	local function shown(v: string): string
 		return display and display(v) or v
 	end
-	local function renderValue() valLbl.Text = shown(getValue()) end
+	local open = false
+	local buildRef: (() -> number)? = nil
+	local function renderValue()
+		valLbl.Text = shown(getValue())
+		if open and buildRef then buildRef() end -- เมนูเปิดค้างอยู่ -> รายการอัปเดตสด (ใช้กับเลือกบอส)
+	end
 	renderValue()
 
 	local list = make("ScrollingFrame", {
@@ -3932,7 +3985,6 @@ local function addDropdown(parent: Instance, label: string, getOptions: () -> { 
 		list.BackgroundTransparency = 0.0
 		lc.CornerRadius = cornerR()
 	end)
-	local open = false
 	local function close()
 		open = false
 		if Theme.Anim then
@@ -3942,12 +3994,18 @@ local function addDropdown(parent: Instance, label: string, getOptions: () -> { 
 			list.Visible = false
 		end
 	end
+	local lastSig = ""
 	local function build()
+		local cur = getValue()
+		local opts = getOptions()
+		local parts = { cur }
+		for _, o in ipairs(opts) do table.insert(parts, shown(o)) end
+		local sig = table.concat(parts, "\1")
+		if sig == lastSig then return #opts end -- ไม่มีอะไรเปลี่ยน ไม่ต้องสร้างปุ่มใหม่ (กันกระตุก)
+		lastSig = sig
 		for _, c in ipairs(list:GetChildren()) do
 			if c:IsA("TextButton") then c:Destroy() end
 		end
-		local cur = getValue()
-		local opts = getOptions()
 		for i, o in ipairs(opts) do
 			local b = make("TextButton", {
 				Size = UDim2.new(1, 0, 0, 30), BorderSizePixel = 0, AutoButtonColor = false, Text = shown(o), Font = Enum.Font.GothamMedium,
@@ -3968,6 +4026,7 @@ local function addDropdown(parent: Instance, label: string, getOptions: () -> { 
 		end
 		return #opts
 	end
+	buildRef = build
 	head.Activated:Connect(function()
 		if open then close() return end
 		open = true
@@ -4040,7 +4099,7 @@ do
 	addToggle(s1, "Auto Candy (ฟามมอนทุกตัวที่เกิด)", function() return State.AutoCandy end, function(v) State.AutoCandy = v end)
 	addToggle(s1, "ตีมอนใกล้ๆ ตอนรอมอนหลักเกิด", function() return Config.AllowSecondary end, function(v) Config.AllowSecondary = v end)
 
-	local s2 = addSection(farmPage, "⚔ การโจมตี", true)
+	local s2 = addSection(farmPage, "⚔ การโจมตี", false)
 	do
 		local names = { "x1 (ทุก 0.1 วิ)", "x2 (0.03 วิ)", "x3 (0.01 วิ)", "x4 (ทุกเฟรม)", "x5 สูงสุด (ทุกเฟรม x3)" }
 		local function label(): string return "ความเร็วตี: " .. names[Config.Burst] .. "  ⟳" end
@@ -4070,11 +4129,11 @@ do
 		function(v) return ("ลอยหลังมอน: %.2f studs  (ติดลบ = ข้างหน้า)"):format(v) end)
 	addToggle(s2, "หันหน้าเข้ามอนแนวนอน (ตัวไม่เอียง)", function() return Config.FaceFlat end, function(v) Config.FaceFlat = v end)
 
-	local s3 = addSection(farmPage, "🍎 ผลไม้", true)
+	local s3 = addSection(farmPage, "🍎 ผลไม้", false)
 	addToggle(s3, "เก็บผลไม้ (ลำดับที่ 1)", function() return State.AutoFruit end, function(v) State.AutoFruit = v end)
 	addToggle(s3, "Bring Fruit (ดึงผลเข้าตัว / ไม่ได้ก็วาปเก็บแล้วกลับที่เดิมทันที)", function() return State.BringFruit end, function(v) State.BringFruit = v end)
 
-	local s3b = addSection(farmPage, "🎁 เก็บของ / ตกแต่ง", true)
+	local s3b = addSection(farmPage, "🎁 เก็บของ / ตกแต่ง", false)
 	addToggle(s3b, "Auto Chest (วาปเก็บหีบทุกเกาะ)", function() return State.AutoChest end, function(v) State.AutoChest = v end)
 	addToggle(s3b, "Auto Accessories (ใส่ของตกแต่งอัตโนมัติ)", function() return State.AutoAccessory end, function(v) State.AutoAccessory = v end)
 	addDropdown(s3b, "เลือก Accessory", function()
@@ -4083,8 +4142,10 @@ do
 		return names
 	end, function() return State.AccessoryChoice end, function(v) State.AccessoryChoice = v end, function(v) return v == "" and "ตัวแรกที่เจอ" or v end, "ใส่ของตกแต่งที่มีในตัว")
 
-	local s4 = addSection(farmPage, "✨ สกิลออโต้ (ทดลอง)", true)
-	addToggle(s4, "Skill No Cooldown (กดสกิลค้างยิงถี่)", function() return State.NoCooldown end, function(v) State.NoCooldown = v end)
+	local s4 = addSection(farmPage, "✨ สกิล / No Cooldown", true)
+	addToggle(s4, "Skill No Cooldown (กดสกิลแล้วรัว update ต่อเนื่อง แบบในคลิป)", function() return State.NoCooldown end, function(v) State.NoCooldown = v end)
+	addNumberBox(s4, "รัว update นานกี่วินาที", function() return Config.NoCdStream end, function(v) Config.NoCdStream = math.clamp(v, 0.2, 5) end)
+	addToggle(s4, "No Cooldown เสริม (ยิงสกิลซ้ำทั้งชุดอีกรอบ)", function() return State.NoCdReplay end, function(v) State.NoCdReplay = v end)
 	addToggle(s4, "ใช้สกิลออโต้ตอนฟาม (ทุกอาวุธ: หมัด/ผล/ดาบ/ปืน เฉพาะสกิลที่มาสเตอรี่ถึง)", function() return State.AutoSkill end, function(v) State.AutoSkill = v end)
 	addToggle(s4, "วนใช้ทุกอาวุธในตัว (ปิด = ใช้เฉพาะที่ถืออยู่)", function() return State.SkillAllTools end, function(v) State.SkillAllTools = v end)
 	addToggle(s4, "เล็งสกิลใส่ผู้เล่นที่ใกล้สุด (ทุกสกิลที่กดเอง + ออโต้)", function() return State.SkillAimPlayer end, function(v) State.SkillAimPlayer = v end)
@@ -4092,7 +4153,7 @@ do
 	addToggle(s4, "ใช้เวลาสกิลเดิมของเกม (ถ้า 0 ไม่ได้ผล)", function() return Config.SkillKeepGameDuration end, function(v) Config.SkillKeepGameDuration = v end)
 	addChips(s4, "เลือกสกิลที่ใช้ออโต้ (กดเพื่อเปิด/ปิดแต่ละปุ่ม)", { "Z", "X", "C", "V", "F" }, function(k) return State.SkillKeys[k] == true end, function(k, v) State.SkillKeys[k] = v end)
 
-	local s5 = addSection(farmPage, "🛡 ตัวช่วยฟาร์ม", true)
+	local s5 = addSection(farmPage, "🛡 ตัวช่วยฟาร์ม", false)
 	addToggle(s5, "Auto Buso (เปิดตอนรัน / เกิดใหม่)", function() return State.AutoBuso end, function(v)
 		State.AutoBuso = v
 		if v then task.spawn(fireBuso) end
@@ -4113,9 +4174,9 @@ do
 		if not v then anchorPart.Parent = nil State.HoldPosition = nil end
 	end)
 	addToggle(s5, "กันน้ำ", function() return State.WaterWalk end, function(v) State.WaterWalk = v end)
-	addToggle(s5, "ปุ่ม Dash บนหน้าจอ (กดค้างรัวๆ / ลากย้ายได้)", function() return State.DashButton end, function(v) State.DashButton = v end)
+	addToggle(s5, "ซ่อนปุ่ม Dodge ของเกม (ไม่ใช้ / รกจอ)", function() return State.HideDodge end, function(v) State.HideDodge = v end)
 
-	local sT = addSection(farmPage, "🏴‍☠️ ทีม", true)
+	local sT = addSection(farmPage, "🏴‍☠️ ทีม", false)
 	addToggle(sT, "เข้าฝั่งอัตโนมัติตอนรัน (ถ้ายังไม่ได้เลือกทีม)", function() return State.AutoTeam end, function(v) State.AutoTeam = v end)
 	addDropdown(sT, "เลือกทีม", function() return { "Pirates", "Marines" } end, function() return State.TeamChoice end, function(v) State.TeamChoice = v end, nil, "ใช้ตอนรันสคริปต์")
 	addButton(sT, "เข้าฝั่งตอนนี้", function(b) flashButton(b, "เข้าฝั่งตอนนี้", X.fireTeam()) end)
@@ -4128,10 +4189,32 @@ do
 		end, "🟢 เกิดแล้ว  🔴 ยังไม่เกิด")
 	addToggle(sB, "Auto Boss (ไปตีบอสที่เลือกเมื่อเกิด)", function() return State.AutoBoss end, function(v) State.AutoBoss = v end)
 	addToggle(sB, "รับเควสของบอสด้วย", function() return State.BossQuest end, function(v) State.BossQuest = v end)
+	local bossInfo = styledLabel(sB, {
+		Size = UDim2.new(1, -4, 0, 56), Text = "", Font = Enum.Font.GothamMedium, TextSize = 11, TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = nextOrder(),
+	})
+	local function renderBossInfo()
+		local sel = State.BossSelect
+		local lines: { string } = {}
+		if sel ~= "" then
+			table.insert(lines, ("เลือก: %s Lv.%d — %s"):format(sel, X.bossLevel(sel), X.bossAlive(sel) and "🟢 เกิดแล้ว" or "🔴 ยังไม่เกิด"))
+		else
+			table.insert(lines, "เลือก: ยังไม่ได้เลือกบอส")
+		end
+		local up: { string } = {}
+		for _, n in ipairs(X.bossNames()) do
+			if n ~= "" and X.bossAlive(n) then table.insert(up, n) end
+		end
+		table.insert(lines, "บอสที่เกิดอยู่ตอนนี้: " .. (#up > 0 and table.concat(up, ", ") or "ไม่มี"))
+		table.insert(lines, ("รีเฟรชล่าสุด %s (ทุก 1 วิ)"):format(os.date("%H:%M:%S")))
+		bossInfo.Text = table.concat(lines, "\n")
+	end
+	pcall(renderBossInfo)
 	task.spawn(function()
 		while alive do
 			task.wait(1)
 			pcall(renderBoss)
+			pcall(renderBossInfo)
 		end
 	end)
 end
@@ -4143,7 +4226,7 @@ do
 	local r1 = addSection(shopPage, "🎰 สุ่มผล", true)
 	addToggle(r1, "ออโต้สุ่มผล (โคเคน ทุก 0.3 วิ)", function() return State.AutoCandyFruit end, function(v) State.AutoCandyFruit = v end)
 	addToggle(r1, "ออโต้สุ่มผล BFRandom (ทุก 10 วิ)", function() return State.AutoBFRandom end, function(v) State.AutoBFRandom = v end)
-	local r2 = addSection(shopPage, "🛒 ร้านค้า", true)
+	local r2 = addSection(shopPage, "🛒 ร้านค้า", false)
 	for _, it in ipairs({
 		{ "ซื้อของลำดับที่ 3", "Candy", 3 },
 		{ "ซื้อหมวกซานต้า", "CandyHats", 2 },
@@ -4195,10 +4278,10 @@ do
 	addToggle(p1, "PvP ล่าผู้เล่น (วาปหา 10 วิแล้วเปลี่ยนเป้า)", function() return State.PvPHunt end, function(v) State.PvPHunt = v end)
 	addToggle(p1, "ESP ผู้เล่น (แดง=เปิด PvP เขียว=ปลอดภัย + เลเวล)", function() return State.ESP end, function(v) State.ESP = v end)
 	addToggle(p1, "เล็งสกิลใส่ผู้เล่นที่ใกล้สุด (กดสกิลอะไรก็ล็อคเป้า)", function() return State.SkillAimPlayer end, function(v) State.SkillAimPlayer = v end)
-	local p2 = addSection(pvpPage, "🎯 Aimbot", true)
+	local p2 = addSection(pvpPage, "🎯 Aimbot", false)
 	addToggle(p2, "ล็อคเป้า Aimbot (คนใกล้สุดในระยะ)", function() return State.AimLock end, function(v) State.AimLock = v end)
 	addNumberBox(p2, "ระยะ Aimbot (พิมพ์เลข studs)", function() return Config.AimRange end, function(v) Config.AimRange = math.clamp(v, 5, 5000) end)
-	local p3 = addSection(pvpPage, "💨 วิ่งไว", true)
+	local p3 = addSection(pvpPage, "💨 วิ่งไว", false)
 	addToggle(p3, "วิ่งไว", function() return State.SpeedRun end, function(v) State.SpeedRun = v end)
 	addNumberBox(p3, "ความเร็ววิ่ง (พิมพ์เลข)", function() return Config.RunSpeed end, function(v) Config.RunSpeed = math.clamp(v, 16, 500) end)
 end
@@ -4282,8 +4365,9 @@ do
 		b.Text = "Boot Ultra FPS: เปิดแล้ว (ย้อนกลับต้อง rejoin)"
 	end)
 	local noRenderOn = false
-	addToggle(y1, "ปิดเรนเดอร์ 3D (ถ้ามอนไม่เกิดให้ปิด)", function() return noRenderOn end, function(v) noRenderOn = v setNoRender(v) end)
-	local y2 = addSection(sysPage, "🧰 เครื่องมือ", true)
+	addToggle(y1, "ลบเอฟเฟกต์ (ปิด FX / เลขดาเมจ / ไฟ / พาร์ติเคิล เกมยังเล่นได้ปกติ)", function() return State.KillFX end, function(v) State.KillFX = v end)
+	addToggle(y1, "ปิดเรนเดอร์ 3D (จอดำ ประหยัดสุด / ถ้ามอนไม่เกิดให้ปิด)", function() return noRenderOn end, function(v) noRenderOn = v setNoRender(v) end)
+	local y2 = addSection(sysPage, "🧰 เครื่องมือ", false)
 	addButton(y2, "Dump เควส Saber (ไฟล์ saber_dump.txt)", function(b)
 		b.Text = "กำลัง Dump..."
 		task.spawn(function()
@@ -4352,7 +4436,7 @@ do
 		{ Text = "🌙 ราตรี", Cb = function() usePreset("night") end },
 	})
 
-	local t2 = addSection(settingsPage, "🖌 สีของ UI", true)
+	local t2 = addSection(settingsPage, "🖌 สีของ UI", false)
 	addColorRow(t2, "สีพื้นหลังหน้าต่าง", "Frame")
 	addColorRow(t2, "สีกรอบ (ตอนปิดขอบรุ้ง)", "Border")
 	addColorRow(t2, "สีปุ่ม / สีเน้น", "Accent")
@@ -4370,7 +4454,7 @@ do
 	addSlider(t2, 4, 36, function() return Theme.Corner end, function(v) Theme.Corner = v applyTheme() end,
 		function(v) return ("ความโค้งมุม: %d"):format(math.floor(v + 0.5)) end, saveTheme)
 
-	local t3 = addSection(settingsPage, "🖼 รูปพื้นหลัง", true)
+	local t3 = addSection(settingsPage, "🖼 รูปพื้นหลัง", false)
 	themeToggle(t3, "ใช้รูปพื้นหลัง", "UseImage")
 	addSlider(t3, 0.3, 1, function() return Theme.ImageScale end, function(v) Theme.ImageScale = v applyTheme() end,
 		function(v) return ("ขนาดรูปพื้นหลัง: %d%% ของหน้าต่าง"):format(math.floor(v * 100 + 0.5)) end, saveTheme)
@@ -4795,7 +4879,8 @@ genv.__PR_AUTOFARM = {
 		pcall(function() waterPart:Destroy() end)
 		pcall(function() anchorPart:Destroy() end)
 		pcall(function() espGui:Destroy() end)
-		pcall(function() X.dashGui:Destroy() end)
+		pcall(function() if X.dodgeHidden then X.dodgeHidden.Visible = true end end)
+		pcall(X.muteFX, false)
 		pcall(function() RunService:Set3dRenderingEnabled(true) end)
 	end,
 }
